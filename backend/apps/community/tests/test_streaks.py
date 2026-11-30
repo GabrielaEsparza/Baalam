@@ -76,9 +76,13 @@ class BuddyTests(TestCase):
         self.assertEqual(ov["buddies"][0]["person"]["label"], "gym bro")
         self.assertEqual(streaks.label(self.a), "gym sis")
 
-        streaks.nudge_kcal(self.a, inv["id"])
         with self.assertRaises(ServiceError):
-            streaks.nudge_kcal(self.a, inv["id"])  # una vez al día
+            streaks.nudge(self.a, inv["id"])  # hoy le toca descanso: no hay a qué recordarle
+        self.book(self.b, 0)
+        streaks.nudge(self.a, inv["id"])
+        with self.assertRaises(ServiceError):
+            streaks.nudge(self.a, inv["id"])  # una vez al día
+        self.assertEqual(SentReminder.objects.filter(user=self.b, kind="bud_nudge").count(), 1)
         streaks.notify_trained(self.a)
         streaks.notify_trained(self.a)
         self.assertEqual(SentReminder.objects.filter(user=self.b, kind="bud_train").count(), 1)
@@ -92,19 +96,56 @@ class BuddyTests(TestCase):
         self.assertEqual(len(ov["buddies"]), 1)
         self.assertEqual(len(ov["invites_out"]), 1)
 
-    def test_pair_streak_needs_both_and_starts_when_accepted(self):
+    def book(self, member, days_ago: int):
+        if not hasattr(self, "sch"):
+            self.sch = Schedule.objects.create(name="Piso", type="open_gym", weekdays=list(range(7)), start_time=time(23, 0))
+            generate_sessions(today() - timedelta(days=12), today())
+        s = Session.objects.get(schedule=self.sch, date=today() - timedelta(days=days_ago))
+        Booking.objects.create(member=member, session=s, month=month_key(s.date))
+
+    def train(self, member, days_ago: int):
+        WorkoutSession.objects.create(member=member, date=today() - timedelta(days=days_ago), started_at=timezone.now())
+
+    def pair(self):
+        return streaks.overview(self.a)["buddies"][0]["streak"]
+
+    def test_pair_streak_counts_only_training_and_skips_rest_days(self):
         inv = streaks.invite(self.a, self.b.id)
         streaks.accept(self.b, inv["id"])
-        Buddy.objects.filter(id=inv["id"]).update(since=today() - timedelta(days=5))
-        for days_ago in (1, 2, 3):
-            eat(self.a, days_ago, 1000)
-        for days_ago in (1, 2):
-            eat(self.b, days_ago, 1000)
-        s = streaks.overview(self.a)["buddies"][0]["streak"]
-        self.assertEqual(s["days"], 2)
-        eat(self.a, 0, 500)
-        s = streaks.overview(self.a)["buddies"][0]["streak"]
-        self.assertEqual((s["days"], s["me_today"], s["them_today"]), (2, True, False))
+        Buddy.objects.filter(id=inv["id"]).update(since=today() - timedelta(days=10))
+        for d in range(0, 10):  # comer bien no cuenta para la racha juntos
+            eat(self.a, d, 1000)
+            eat(self.b, d, 1000)
+        self.assertEqual(self.pair()["days"], 0)
+        for d in (6, 4, 2, 0):
+            self.book(self.a, d)
+        for d in (6, 3, 2, 0):
+            self.book(self.b, d)
+        for d in (6, 4, 2):
+            self.train(self.a, d)
+        for d in (6, 3, 2):
+            self.train(self.b, d)
+        # Días 5 y 1: descanso de los dos (no suman ni rompen). Día 4 solo le tocaba a A; día 3 solo a B.
+        s = self.pair()
+        self.assertEqual((s["days"], s["me_state"], s["them_state"]), (4, "pending", "pending"))
+        self.train(self.a, 0)
+        s = self.pair()
+        self.assertEqual((s["days"], s["me_today"], s["them_today"]), (4, True, False))  # falta B para sumar hoy
+        self.train(self.b, 0)
+        self.assertEqual(self.pair()["days"], 5)
+
+    def test_pair_streak_breaks_when_one_misses_and_starts_when_accepted(self):
+        inv = streaks.invite(self.a, self.b.id)
+        streaks.accept(self.b, inv["id"])
+        Buddy.objects.filter(id=inv["id"]).update(since=today() - timedelta(days=4))
+        for d in (8, 3, 2, 1):
+            self.book(self.a, d)
+            self.train(self.a, d)
+        self.book(self.b, 2)  # le tocaba y no entrenó: rompe
+        self.book(self.b, 1)
+        self.train(self.b, 1)
+        s = self.pair()
+        self.assertEqual((s["days"], s["me_state"], s["them_state"]), (1, "rest", "rest"))
 
     def test_coaches_cannot_and_deleting_account_removes_links(self):
         coach = make_member("coach@t.mx")
@@ -135,6 +176,12 @@ class WildcardTests(TestCase):
             Booking.objects.create(member=self.m, session=s, month=month_key(s.date))
         for ago in (2, 3):
             WorkoutSession.objects.create(member=self.m, date=t - timedelta(days=ago), started_at=timezone.now())
+        # Las pruebas suponen que aún no son las 10 p. m. (a esa hora el comodín de hoy se ofrece primero).
+        from unittest import mock
+
+        noon = mock.patch("apps.community.streaks.now", return_value=timezone.localtime().replace(hour=12, minute=0))
+        noon.start()
+        self.addCleanup(noon.stop)
 
     def test_missed_yesterday_request_then_coach_approves(self):
         ind = streaks.individual(self.m)

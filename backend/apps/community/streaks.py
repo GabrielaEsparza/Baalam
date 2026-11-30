@@ -6,8 +6,9 @@
   uno con reserva (o en el que de todos modos entrenó). Los días de descanso no rompen la racha.
   Plan con rutina: cuenta si registró su rutina. Plan Clases: cuenta si registró asistencia.
 - Racha general (la grande, en Inicio y Perfil): días seguidos cumpliendo el día completo.
-- Racha con su gym sis / gym bro: días seguidos en que los dos "cumplieron": registraron sus kcal
-  dentro de su meta y, si les tocaba entrenar, entrenaron. Cuenta desde que aceptaron.
+- Racha con su gym sis / gym bro: SOLO entrenamientos (registrar comidas no cuenta). Suma cada día de
+  entrenamiento en que los dos entrenaron lo que les tocaba. Los días de descanso (a ninguno le tocaba)
+  no suman ni rompen; si solo a uno le tocaba, cuenta si esa persona entrenó. Cuenta desde que aceptaron.
 
 Hoy suma en cuanto se cumple; si todavía no, la racha no se rompe hasta que termine el día.
 
@@ -104,13 +105,6 @@ def _training_days(member, start: date, end: date) -> tuple[set[date], set[date]
     return booked | done, done
 
 
-def _day_ok(member, start: date, end: date) -> tuple[set[date], set[date]]:
-    """(días en que cumplió: kcal dentro de su meta y, si le tocaba, entrenó; días con comodín por aprobar)."""
-    kcal = _kcal_ok_days(member, start, end)
-    training, done, pending = _training(member, start, end)
-    return {d for d in kcal if d not in training or d in done}, pending
-
-
 def _week_used(member, d: date) -> bool:
     start, end = week_bounds(d)
     return Wildcard.objects.filter(
@@ -159,12 +153,24 @@ def individual(member) -> dict:
     }
 
 
+def _today_state(t: date, training: set[date], done: set[date]) -> str:
+    """done = ya entrenó hoy · pending = hoy le toca y aún no · rest = hoy descansa."""
+    if t in done:
+        return "done"
+    return "pending" if t in training else "rest"
+
+
 def pair_streak(a, b, since: date | None) -> dict:
+    """Racha juntos: solo cuenta entrenar (no las comidas). Los días de descanso de los dos se saltan."""
     t = today()
     start = max(since or t, t - timedelta(days=LOOKBACK_DAYS))
-    (ok_a, pend_a), (ok_b, pend_b) = _day_ok(a, start, t), _day_ok(b, start, t)
-    days = _count(_days_back(start, t), ok_a & ok_b, t, pend_a | pend_b)
-    return {"days": days, "me_today": t in ok_a, "them_today": t in ok_b}
+    tr_a, done_a, pend_a = _training(a, start, t)
+    tr_b, done_b, pend_b = _training(b, start, t)
+    relevant = sorted({d for d in tr_a | tr_b | done_a | done_b if start <= d <= t}, reverse=True)
+    ok = {d for d in relevant if (d not in tr_a or d in done_a) and (d not in tr_b or d in done_b)}
+    days = _count(relevant, ok, t, pend_a | pend_b)
+    me, them = _today_state(t, tr_a, done_a), _today_state(t, tr_b, done_b)
+    return {"days": days, "me_today": me == "done", "them_today": them == "done", "me_state": me, "them_state": them}
 
 
 # ---------------- Gym sis / gym bro ----------------
@@ -306,20 +312,27 @@ def remove(member, buddy_id: int) -> None:
         raise ServiceError("No encontramos esa relación.", "not_found", 404)
 
 
-def nudge_kcal(member, buddy_id: int) -> None:
-    """'No olvides registrar tus kcal': una vez al día por pareja."""
+def nudge(member, buddy_id: int) -> None:
+    """'No olvides entrenar hoy': una vez al día por pareja y solo si hoy le toca y aún no entrena."""
     b = _pairs(member).filter(id=buddy_id, status=Buddy.Status.ACCEPTED).first()
     if not b:
         raise ServiceError("No encontramos a tu compa.", "not_found", 404)
     other = b.other(member)
+    t = today()
+    training, done, _ = _training(other, t, t)
+    state = _today_state(t, training, done)
+    if state == "done":
+        raise ServiceError(f"{_first(other)} ya entrenó hoy 💪", "already")
+    if state == "rest":
+        raise ServiceError(f"Hoy {_first(other)} tiene descanso.", "rest_day")
     if not _notify_once(
         other,
-        "bud_kcal",
-        f"{member.id}:{today().isoformat()}",
-        title=f"Tu {label(member)} {_first(member)} te recuerda 🍽️",
-        body="No olvides registrar tus kcal de hoy.",
-        url="/app/nutricion",
-        tag="buddy-kcal",
+        "bud_nudge",
+        f"{member.id}:{t.isoformat()}",
+        title=f"Tu {label(member)} {_first(member)} te recuerda 💪",
+        body="Hoy te toca entrenar. ¡No rompan su racha!",
+        url="/app/rachas",
+        tag="buddy-nudge",
     ):
         raise ServiceError("Ya se lo recordaste hoy.", "already")
 

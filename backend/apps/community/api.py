@@ -104,7 +104,7 @@ def buddy_remove(request, buddy_id: int):
 @router.post("/buddies/{buddy_id}/nudge", response=dict)
 @member_required
 def buddy_nudge(request, buddy_id: int):
-    streaks.nudge_kcal(request.user, buddy_id)
+    streaks.nudge(request.user, buddy_id)
     return {"ok": True}
 
 

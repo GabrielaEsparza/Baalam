@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Apple, Check, Dumbbell, Flame, HeartHandshake, Search, UserPlus, X } from "lucide-react";
+import { Apple, Check, Dumbbell, Flame, HeartHandshake, Moon, Search, UserPlus, X } from "lucide-react";
 import { api, unwrap } from "@/api/client";
 import { Avatar } from "@/components/Avatar";
 import { Button, Card, EmptyState, ErrorBox, Input, PageTitle, SectionTitle, Sheet, Spinner, cx } from "@/components/ui";
@@ -21,7 +21,7 @@ export interface Streaks {
     available_for: string | null; // día que puede cubrir (hoy desde las 10 p. m., o ayer)
     recent: { date: string; status: "pending" | "approved" | "rejected"; reason: string } | null;
   };
-  buddies: { id: number; person: Person; streak: { days: number; me_today: boolean; them_today: boolean } }[];
+  buddies: { id: number; person: Person; streak: { days: number; me_today: boolean; them_today: boolean; me_state: DayState; them_state: DayState } }[];
   invites_in: { id: number; person: Person }[];
   invites_out: { id: number; person: Person }[];
 }
@@ -63,7 +63,7 @@ export default function StreaksPage() {
   });
   const nudge = useMutation({
     mutationFn: (id: number) => unwrap(api.POST("/api/buddies/{buddy_id}/nudge", { params: { path: { buddy_id: id } } })),
-    onSuccess: () => toast("Le recordamos sus kcal 🍽️"),
+    onSuccess: () => toast("Le recordamos entrenar 💪"),
     onError: onErr,
   });
 
@@ -151,7 +151,7 @@ export default function StreaksPage() {
         <Card>
           <EmptyState
             icon={HeartHandshake}
-            text="Invita a alguien del gym a ser tu gym sis o gym bro. Cada día que los dos cumplan, su racha juntos crece."
+            text="Invita a alguien del gym a ser tu gym sis o gym bro. Cada día de entrenamiento que los dos cumplan, su racha juntos crece."
           />
         </Card>
       ) : (
@@ -172,19 +172,20 @@ export default function StreaksPage() {
                 </div>
               </div>
               <div className="grid grid-cols-2 gap-2 text-sm">
-                <TodayChip ok={b.streak.me_today} label="Tú hoy" />
-                <TodayChip ok={b.streak.them_today} label={`${first(b.person.full_name)} hoy`} />
+                <TodayChip state={b.streak.me_state} who="Tú" />
+                <TodayChip state={b.streak.them_state} who={first(b.person.full_name)} />
               </div>
               <div className="flex gap-2">
                 <Button
                   size="sm"
                   variant="secondary"
-                  icon={Apple}
+                  icon={Dumbbell}
                   className="flex-1"
+                  disabled={b.streak.them_state !== "pending"}
                   loading={nudge.isPending && nudge.variables === b.id}
                   onClick={() => nudge.mutate(b.id)}
                 >
-                  Recordarle sus kcal
+                  Recordarle entrenar
                 </Button>
                 {confirmRemove === b.id ? (
                   <Button size="sm" variant="danger" loading={remove.isPending} onClick={() => remove.mutate(b.id)}>
@@ -223,8 +224,9 @@ export default function StreaksPage() {
       )}
 
       <p className="mt-6 text-sm text-ink-2">
-        Un día cuenta para la racha juntos cuando los dos registran sus kcal sin pasarse más de 10 % y, si les tocaba,
-        entrenan. Cuando entrenas, tus compas reciben un aviso.
+        La racha juntos solo cuenta entrenamientos (registrar comidas no suma aquí). Cada día de entrenamiento suma si
+        los dos entrenaron lo que les tocaba. Los días de descanso no suman ni rompen la racha. Cuando entrenas, tus
+        compas reciben un aviso.
       </p>
 
       <InviteSheet open={inviting} onClose={() => setInviting(false)} />
@@ -279,15 +281,22 @@ function StreakTile({
   );
 }
 
-function TodayChip({ ok, label }: { ok: boolean; label: string }) {
+type DayState = "done" | "pending" | "rest";
+
+/** Hoy: entrenó ✓ · le toca · descanso (los descansos no rompen la racha juntos). */
+function TodayChip({ state, who }: { state: DayState; who: string }) {
+  const text = state === "done" ? "entrenó" : state === "pending" ? "le toca hoy" : "descanso";
   return (
     <span
       className={cx(
-        "flex h-9 items-center justify-center gap-1.5 rounded-full px-3 font-semibold",
-        ok ? "bg-success/15 text-success" : "bg-surface-2 text-ink-2",
+        "flex h-9 min-w-0 items-center justify-center gap-1.5 rounded-full px-3 font-semibold",
+        state === "done" ? "bg-success/15 text-success" : state === "pending" ? "bg-fire-fill/20 text-ink" : "bg-surface-2 text-ink-2",
       )}
     >
-      {ok ? <Check className="size-4" /> : <span className="size-2 rounded-full bg-current" />} {label}
+      {state === "done" ? <Check className="size-4 shrink-0" /> : state === "pending" ? <Dumbbell className="size-4 shrink-0" /> : <Moon className="size-4 shrink-0" />}
+      <span className="truncate">
+        {who}: {who === "Tú" && state === "pending" ? "te toca hoy" : text}
+      </span>
     </span>
   );
 }
