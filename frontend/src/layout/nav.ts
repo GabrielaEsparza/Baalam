@@ -17,6 +17,7 @@ import {
   AlertTriangle,
   Apple,
   Flame,
+  Wallet,
   type LucideIcon,
 } from "lucide-react";
 import type { Me } from "@/api/types";
@@ -74,3 +75,10 @@ export const coachMore: NavItem[] = [
   { to: "/coach/qr", label: "QR de entrada", icon: QrCode },
   { to: "/coach/ajustes", label: "Ajustes del gym", icon: Settings },
 ];
+
+/** Finanzas: solo para la cuenta autorizada (features.finance). El backend también lo exige. */
+export const financeItem: NavItem = { to: "/coach/finanzas", label: "Finanzas", icon: Wallet };
+
+export function coachMoreFor(f: Me["features"]): NavItem[] {
+  return f.finance ? [financeItem, ...coachMore] : coachMore;
+}

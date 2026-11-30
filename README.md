@@ -71,6 +71,17 @@ Toda regla de negocio vive en `apps/<app>/services.py`. `api.py` solo valida y l
 | 2 · Historial de entrenamientos | pendiente |
 | 3 · Fotos, reportes/CSV, push | pendiente |
 
+## Finanzas (administración interna)
+
+- App `backend/apps/finance` + pantallas en `/coach/finanzas`. **Solo** la cuenta cuyo correo es exactamente `FINANCE_EMAIL`
+  (por defecto `OWNER_EMAIL`) y tiene rol coach/admin; cualquier otra recibe 403 en `/api/finance/*` y no ve el menú.
+- Partida doble: todo documento (ingreso, egreso, cobro, pago, activo, movimiento de caja) genera pólizas y los reportes
+  salen solo de ellas. Nada se borra: se cancela con reversión. Meses cerrados no aceptan movimientos.
+- Los pagos de membresía registrados en la ficha del miembro se vuelven ingresos solos, devengados por el periodo que cubren.
+  Pagos anteriores al módulo: botón "Importar pagos de membresías" en Ingresos (idempotente).
+- El cron `nightly` genera gastos recurrentes y la depreciación de meses terminados.
+- Exporta a PDF/Excel (`reportlab`, `openpyxl`). No es contabilidad fiscal certificada.
+
 ## Catálogo de ejercicios (ExerciseDB)
 
 - Solo el backend habla con `https://oss.exercisedb.dev/api/v1` (archivo `apps/training/exercisedb.py`), con caché de 1 día y copia de respaldo de 30 días.

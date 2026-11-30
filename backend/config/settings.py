@@ -44,6 +44,7 @@ INSTALLED_APPS = [
     "apps.nutrition",
     "apps.files",
     "apps.reminders",
+    "apps.finance",
 ]
 
 MIDDLEWARE = [
@@ -209,3 +210,7 @@ WHITENOISE_MIMETYPES = {".webmanifest": "application/manifest+json"}
 # Cuenta principal del gym: la única que elimina cuentas (miembros y coaches)
 # y decide quién puede armarse su propia rutina.
 OWNER_EMAIL = os.getenv("OWNER_EMAIL", "baalamgymmz@gmail.com").strip().lower()
+
+# Módulo de Finanzas: SOLO la cuenta con este correo exacto (coach/admin) puede verlo y usarlo.
+# Por defecto es la cuenta principal del gym. Se compara el correo completo, nunca una parte.
+FINANCE_EMAIL = os.getenv("FINANCE_EMAIL", OWNER_EMAIL).strip().lower()

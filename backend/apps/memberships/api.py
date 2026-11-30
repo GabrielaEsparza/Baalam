@@ -196,7 +196,7 @@ def remove_membership(request, membership_id: int):
 @coach_router.delete("/payments/{payment_id}")
 @admin_required
 def delete_payment(request, payment_id: int):
-    services.delete_payment(payment_id)
+    services.delete_payment(payment_id, by=request.user)
     return {"ok": True}
 
 

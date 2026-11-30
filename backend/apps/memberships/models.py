@@ -91,6 +91,9 @@ class Payment(TimeStamped):
     registered_by = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, related_name="+"
     )
+    # Periodo que cubre el pago [inicio, fin): Finanzas reconoce el ingreso conforme se presta el servicio.
+    service_start = models.DateField(null=True, blank=True)
+    service_end = models.DateField(null=True, blank=True)
 
     class Meta:
         ordering = ["-paid_at", "-id"]

@@ -123,6 +123,12 @@ def is_owner(user) -> bool:
     )
 
 
+def _finance_access(user) -> bool:
+    from apps.finance.services import can_access
+
+    return can_access(user)
+
+
 def features_for(user) -> dict:
     """Qué puede usar el usuario según su rol y su plan con acceso vigente."""
     from apps.memberships.services import current_membership, display_status, has_access
@@ -141,6 +147,7 @@ def features_for(user) -> dict:
         "coach": profile.role in (Profile.Role.COACH, Profile.Role.ADMIN),
         "admin": profile.role in (Profile.Role.COACH, Profile.Role.ADMIN),
         "owner": is_owner(user),
+        "finance": _finance_access(user),
     }
 
 

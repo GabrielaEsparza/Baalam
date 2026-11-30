@@ -14,3 +14,5 @@ Pillow>=11
 Brotli>=1.1
 pywebpush>=2.0
 google-auth>=2.30
+openpyxl>=3.1
+reportlab>=4.2

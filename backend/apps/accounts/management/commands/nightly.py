@@ -51,6 +51,13 @@ class Command(BaseCommand):
             close_month(prev)
 
         food_logs = purge_old_logs(t)
+        try:  # Finanzas: obligaciones recurrentes que ya tocan y depreciación de meses terminados
+            from apps.finance.services import nightly as finance_nightly
+
+            recurring, depreciation = finance_nightly()
+            podium += f" gastos_recurrentes={recurring} depreciaciones={depreciation}"
+        except Exception as e:  # noqa: BLE001  (nunca debe tumbar el resto del cron)
+            self.stderr.write(f"finanzas: {e}")
         self.stdout.write(
             f"vencidas={expired} faltas={missed} entrenos_perdidos={lost} sesiones_nuevas={sessions} "
             f"comidas_borradas={food_logs}{podium}"

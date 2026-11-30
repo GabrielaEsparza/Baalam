@@ -34,6 +34,21 @@ const AnnouncementsPage = lazy(() => admin().then((m) => ({ default: m.Announcem
 const SettingsPage = lazy(() => admin().then((m) => ({ default: m.SettingsPage })));
 const RoutinesPage = lazy(() => import("@/features/coach/routines/RoutinesPage"));
 const RoutineEditor = lazy(() => import("@/features/coach/routines/RoutineEditor"));
+const FinanceLayout = lazy(() => import("@/features/finance/FinanceLayout"));
+const FinanceDashboard = lazy(() => import("@/features/finance/DashboardPage"));
+const FinanceIncomes = lazy(() => import("@/features/finance/IncomesPage"));
+const FinanceExpenses = lazy(() => import("@/features/finance/ExpensesPage"));
+const FinanceCash = lazy(() => import("@/features/finance/CashPage"));
+const accountsPages = () => import("@/features/finance/AccountsPages");
+const FinanceReceivables = lazy(() => accountsPages().then((m) => ({ default: m.ReceivablesPage })));
+const FinancePayables = lazy(() => accountsPages().then((m) => ({ default: m.PayablesPage })));
+const FinanceAssets = lazy(() => import("@/features/finance/AssetsPage"));
+const FinanceBudgets = lazy(() => import("@/features/finance/BudgetsPage"));
+const statements = () => import("@/features/finance/StatementsPages");
+const FinanceIncomeStatement = lazy(() => statements().then((m) => ({ default: m.IncomeStatementPage })));
+const FinanceCashFlow = lazy(() => statements().then((m) => ({ default: m.CashFlowPage })));
+const FinanceBreakeven = lazy(() => import("@/features/finance/BreakevenPage"));
+const FinanceSettings = lazy(() => import("@/features/finance/SettingsPage"));
 
 const S = ({ children }: { children: ReactNode }) => <Suspense fallback={<Spinner />}>{children}</Suspense>;
 
@@ -143,6 +158,25 @@ export const router = createBrowserRouter([
           { path: "avisos", element: <S><AnnouncementsPage /></S> },
           { path: "mas", element: <S><CoachMorePage /></S> },
           { path: "perfil", element: <S><ProfilePage /></S> },
+          {
+            // Finanzas: solo la cuenta autorizada (RequireFinance dentro del layout + 403 en la API).
+            path: "finanzas",
+            element: <S><FinanceLayout /></S>,
+            children: [
+              { index: true, element: <S><FinanceDashboard /></S> },
+              { path: "ingresos", element: <S><FinanceIncomes /></S> },
+              { path: "egresos", element: <S><FinanceExpenses /></S> },
+              { path: "caja", element: <S><FinanceCash /></S> },
+              { path: "cobrar", element: <S><FinanceReceivables /></S> },
+              { path: "pagar", element: <S><FinancePayables /></S> },
+              { path: "activos", element: <S><FinanceAssets /></S> },
+              { path: "presupuestos", element: <S><FinanceBudgets /></S> },
+              { path: "resultados", element: <S><FinanceIncomeStatement /></S> },
+              { path: "flujo", element: <S><FinanceCashFlow /></S> },
+              { path: "equilibrio", element: <S><FinanceBreakeven /></S> },
+              { path: "ajustes", element: <S><FinanceSettings /></S> },
+            ],
+          },
           {
             path: "membresias",
             element: (

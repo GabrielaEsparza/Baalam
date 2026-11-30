@@ -6,7 +6,7 @@ import { syncFcm } from "@/lib/twa";
 import { useMe } from "@/app/session";
 import { useLogout } from "@/features/auth/useLogout";
 import { ExpiringBanner } from "@/features/membership/MembershipNotices";
-import { buildNav, coachMore, coachNav, moreItems, type NavItem } from "./nav";
+import { buildNav, coachMoreFor, coachNav, moreItems, type NavItem } from "./nav";
 
 
 function BottomNav({ items }: { items: NavItem[] }) {
@@ -109,9 +109,10 @@ export function AppShell() {
 }
 
 export function CoachShell() {
+  const { data: me } = useMe();
   return (
     <div className="flex min-h-dvh">
-      <Sidebar main={coachNav} extra={coachMore} coach />
+      <Sidebar main={coachNav} extra={me ? coachMoreFor(me.features) : []} coach />
       <main className="mx-auto w-full max-w-5xl flex-1 px-4 pb-28 pt-6 lg:px-8 lg:pb-12 lg:pt-10">
         <Outlet />
       </main>

@@ -1851,6 +1851,11 @@ export interface components {
              * @default false
              */
             owner: boolean;
+            /**
+             * Finance
+             * @default false
+             */
+            finance?: boolean;
         };
         /** MeOut */
         MeOut: {

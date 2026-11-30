@@ -27,6 +27,7 @@ class Features(Schema):
     admin: bool
     self_routine: bool = False
     owner: bool = False
+    finance: bool = False
 
 
 class MembershipBrief(Schema):

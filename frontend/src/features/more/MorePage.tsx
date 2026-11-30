@@ -3,7 +3,7 @@ import { ChevronRight, LogOut } from "lucide-react";
 import { useMe } from "@/app/session";
 import { Card, PageTitle } from "@/components/ui";
 import { useLogout } from "@/features/auth/useLogout";
-import { coachMore, moreItems, type NavItem } from "@/layout/nav";
+import { coachMoreFor, moreItems, type NavItem } from "@/layout/nav";
 
 export function LinkList({ items }: { items: NavItem[] }) {
   return (
@@ -40,7 +40,7 @@ export function CoachMorePage() {
   return (
     <div className="space-y-4">
       <PageTitle>Más</PageTitle>
-      <LinkList items={coachMore.filter((i) => me?.features.admin || !["/coach/membresias", "/coach/ajustes"].includes(i.to))} />
+      <LinkList items={(me ? coachMoreFor(me.features) : []).filter((i) => me?.features.admin || !["/coach/membresias", "/coach/ajustes"].includes(i.to))} />
       <button onClick={logout} className="card flex h-14 w-full items-center gap-3 px-4 text-danger hover:bg-surface-2">
         <LogOut className="size-5" /> <span className="text-[15px] font-medium">Cerrar sesión</span>
       </button>

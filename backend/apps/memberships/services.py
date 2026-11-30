@@ -94,6 +94,7 @@ def register_payment(
         and prev.status not in (Membership.Status.PAUSED, Membership.Status.EXPIRED)
         and prev.end_date >= t
     ):
+        service_start = prev.end_date
         prev.end_date = add_months(prev.end_date, plan.duration_months)
         prev.status = Membership.Status.ACTIVE
         if sessions_per_week:
@@ -107,6 +108,7 @@ def register_payment(
             prev.end_date = min(prev.end_date, t - timedelta(days=1)) if prev.end_date >= t else prev.end_date
             prev.paused_days_left = None
             prev.save()
+        service_start = t
         membership = Membership.objects.create(
             member=member,
             plan=plan,
@@ -124,7 +126,13 @@ def register_payment(
         paid_at=paid_at,
         note=note,
         registered_by=registered_by,
+        service_start=service_start,
+        service_end=membership.end_date,
     )
+    # Finanzas: el ingreso se registra solo (sin capturarlo dos veces) y se devenga por periodo.
+    from apps.finance.services import on_membership_payment
+
+    on_membership_payment(payment, service_start, membership.end_date)
 
     profile = get_profile(member)
     if profile.status == Profile.Status.PENDING:
@@ -205,6 +213,14 @@ def remove_membership(m: Membership) -> Membership:
     return m
 
 
-def delete_payment(payment_id: int):
-    """Borra un pago registrado por error (historial y gráficas). No cambia las fechas."""
+@transaction.atomic
+def delete_payment(payment_id: int, by=None):
+    """Borra un pago registrado por error (historial y gráficas). No cambia las fechas.
+
+    En Finanzas no se borra nada: el ingreso ligado se cancela con una póliza de reversión.
+    """
+    from apps.finance.services import on_membership_payment_deleted
+
+    if Payment.objects.filter(id=payment_id).exists():
+        on_membership_payment_deleted(payment_id, user=by)
     Payment.objects.filter(id=payment_id).delete()
