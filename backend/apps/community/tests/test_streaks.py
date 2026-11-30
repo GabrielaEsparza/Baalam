@@ -28,15 +28,12 @@ class IndividualStreakTests(TestCase):
         pay(self.m, self.rutina)
         NutritionGoal.objects.create(member=self.m, kcal=2000)
 
-    def test_kcal_streak_allows_10_percent_and_today_does_not_break(self):
-        eat(self.m, 1, 2200)  # justo +10 %
-        eat(self.m, 2, 1500)
-        eat(self.m, 3, 2300)  # se pasó
-        eat(self.m, 4, 1800)
-        k = streaks.individual(self.m)["kcal"]
-        self.assertEqual((k["days"], k["today_done"]), (2, False))
-        eat(self.m, 0, 900)
-        self.assertEqual(streaks.individual(self.m)["kcal"]["days"], 3)
+    def test_food_logs_do_not_count_for_any_streak(self):
+        for d in range(0, 10):
+            eat(self.m, d, 1500)
+        ind = streaks.individual(self.m)
+        self.assertNotIn("kcal", ind)
+        self.assertEqual((ind["overall"]["days"], ind["training"]["days"]), (0, 0))
 
     def test_training_streak_counts_booked_days_and_skips_rest_days(self):
         sch = Schedule.objects.create(name="Piso", type="open_gym", weekdays=list(range(7)), start_time=time(23, 0))
@@ -232,13 +229,19 @@ class MilestoneTests(TestCase):
         self.other = make_member("otra@t.mx")
         for u in (self.m, self.other):
             pay(u, rutina)
-        for ago in range(1, 31):  # 30 días seguidos registrando kcal (sin días de entrenamiento)
-            eat(self.m, ago, 1500)
+        # 30 días de calendario con la racha viva: entrena cada tercer día (los demás son descanso).
+        sch = Schedule.objects.create(name="Piso", type="open_gym", weekdays=list(range(7)), start_time=time(23, 0))
+        t = today()
+        generate_sessions(t - timedelta(days=30), t)
+        for ago in range(2, 32, 3):  # del día 29 atrás a ayer: 30 días de calendario
+            s = Session.objects.get(schedule=sch, date=t - timedelta(days=ago))
+            Booking.objects.create(member=self.m, session=s, month=month_key(s.date))
+            WorkoutSession.objects.create(member=self.m, date=s.date, started_at=timezone.now())
 
     def test_one_month_is_announced_once_and_respects_hidden_podium(self):
         from apps.community.models import StreakMilestone
 
-        self.assertEqual(streaks.individual(self.m)["overall"]["days"], 30)
+        self.assertEqual(streaks.individual(self.m)["overall"]["days"], 10)  # 10 entrenamientos en 30 días
         streaks.individual(self.m)
         streaks.sweep_milestones()
         self.assertEqual(StreakMilestone.objects.filter(member=self.m, months=1).count(), 1)

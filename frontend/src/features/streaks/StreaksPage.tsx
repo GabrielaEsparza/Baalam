@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Apple, Check, Dumbbell, Flame, HeartHandshake, Moon, Search, UserPlus, X } from "lucide-react";
+import { Check, Dumbbell, Flame, HeartHandshake, Moon, Search, UserPlus, X } from "lucide-react";
 import { api, unwrap } from "@/api/client";
 import { Avatar } from "@/components/Avatar";
 import { Button, Card, EmptyState, ErrorBox, Input, PageTitle, SectionTitle, Sheet, Spinner, cx } from "@/components/ui";
@@ -14,8 +14,7 @@ export interface Person {
 }
 export interface Streaks {
   my_label: string;
-  overall: { days: number; today_done: boolean }; // kcal y, si tocaba, entrenar
-  kcal: { days: number; today_done: boolean };
+  overall: { days: number; today_done: boolean; today_is_training: boolean }; // = entrenamientos
   training: { days: number; today_done: boolean; today_is_training: boolean };
   wildcard: {
     available_for: string | null; // día que puede cubrir (hoy desde las 10 p. m., o ayer)
@@ -34,7 +33,6 @@ export const useStreaks = () =>
   });
 
 const first = (name: string) => name.split(" ")[0];
-const days = (n: number) => (n === 1 ? "1 día" : `${n} días`);
 
 export default function StreaksPage() {
   const qc = useQueryClient();
@@ -72,41 +70,21 @@ export default function StreaksPage() {
 
   return (
     <div>
-      <PageTitle accent="rachas" sub="Cumple cada día y no rompas la racha.">
+      <PageTitle accent="rachas" sub="Entrena los días que te tocan y no rompas la racha.">
         Tus
       </PageTitle>
 
-      {/* Racha individual */}
+      {/* Racha individual: solo entrenamientos (registrar comidas no cuenta) */}
       <Card className="mb-3 flex items-center gap-4">
-        <BigFlame days={data.overall.days} />
+        <BigFlame days={data.training.days} />
         <p className="text-[15px] text-ink-2">
-          {data.overall.today_done
-            ? "Hoy ya cumpliste ✓"
-            : "Cumple hoy: registra tus kcal sin pasarte y, si te toca, entrena."}
+          {data.training.today_done
+            ? "Hoy ya entrenaste ✓"
+            : data.training.today_is_training
+              ? "Hoy te toca: registra tu entrenamiento."
+              : "Hoy descansas: no rompe tu racha."}
         </p>
       </Card>
-      <div className="grid grid-cols-2 gap-3">
-        <StreakTile
-          icon={Apple}
-          n={data.kcal.days}
-          title="Kcal"
-          hint={data.kcal.today_done ? "Hoy ya cuenta ✓" : "Registra tus comidas sin pasarte más de 10 % de tu meta"}
-          done={data.kcal.today_done}
-        />
-        <StreakTile
-          icon={Dumbbell}
-          n={data.training.days}
-          title="Entrenamientos"
-          hint={
-            data.training.today_done
-              ? "Hoy ya cuenta ✓"
-              : data.training.today_is_training
-                ? "Hoy te toca: registra tu entrenamiento"
-                : "Hoy descansas: no rompe tu racha"
-          }
-          done={data.training.today_done}
-        />
-      </div>
 
       <WildcardCard w={data.wildcard} />
 
@@ -254,32 +232,6 @@ export function BigFlame({ days: n, size = "lg" }: { days: number; size?: "lg" |
   );
 }
 
-function StreakTile({
-  icon: Icon,
-  n,
-  title,
-  hint,
-  done,
-}: {
-  icon: typeof Flame;
-  n: number;
-  title: string;
-  hint: string;
-  done: boolean;
-}) {
-  return (
-    <Card className="space-y-1">
-      <p className="t-label flex items-center gap-1.5">
-        <Icon className="size-4" /> {title}
-      </p>
-      <p className={cx("t-num flex items-center gap-1", n > 0 ? "text-fire" : "text-ink-2")}>
-        <Flame className="size-7" /> {n}
-      </p>
-      <p className="text-xs font-medium text-ink-2">{days(n)} seguidos</p>
-      <p className={cx("text-sm", done ? "font-semibold text-success" : "text-ink-2")}>{hint}</p>
-    </Card>
-  );
-}
 
 type DayState = "done" | "pending" | "rest";
 

@@ -1,11 +1,10 @@
 """Rachas individuales y con gym sis / gym bro.
 
-- Racha de kcal: días seguidos registrando comidas sin pasarse más de 10 % de su meta de kcal
-  (si aún no tiene meta, basta con registrar).
-- Racha de entrenamientos: días de entrenamiento seguidos registrados. Un día de entrenamiento es
-  uno con reserva (o en el que de todos modos entrenó). Los días de descanso no rompen la racha.
-  Plan con rutina: cuenta si registró su rutina. Plan Clases: cuenta si registró asistencia.
-- Racha general (la grande, en Inicio y Perfil): días seguidos cumpliendo el día completo.
+- Racha de entrenamientos (la grande, en Inicio, Perfil y Rachas): días de entrenamiento seguidos
+  registrados. Un día de entrenamiento es uno con reserva (o en el que de todos modos entrenó). Los días
+  de descanso no suman ni rompen. Plan con rutina: cuenta si registró su rutina. Plan Clases: cuenta si
+  registró asistencia. Registrar comidas NO cuenta para ninguna racha.
+- "1 mes de racha": la racha de entrenamientos lleva 30 días o más de calendario sin romperse.
 - Racha con su gym sis / gym bro: SOLO entrenamientos (registrar comidas no cuenta). Suma cada día de
   entrenamiento en que los dos entrenaron lo que les tocaba. Los días de descanso (a ninguno le tocaba)
   no suman ni rompen; si solo a uno le tocaba, cuenta si esa persona entrenó. Cuenta desde que aceptaron.
@@ -20,7 +19,7 @@ from datetime import date, timedelta
 
 from django.contrib.auth import get_user_model
 from django.db import transaction
-from django.db.models import Q, Sum
+from django.db.models import Q
 
 from apps.accounts.models import Profile
 from apps.accounts.services import ServiceError, ensure_member, get_profile
@@ -28,11 +27,10 @@ from apps.common import now, today, week_bounds
 
 from .models import Buddy, StreakMilestone, Wildcard
 
-KCAL_TOLERANCE = 1.10
 LOOKBACK_DAYS = 400
 MAX_PENDING_INVITES = 30
 WILDCARD_HOUR = 22  # desde las 10 p. m. se ofrece el comodín del día
-MONTH_DAYS = 30  # cada 30 días de racha general se anuncia a todo el gym
+MONTH_DAYS = 30  # cada 30 días de calendario con la racha viva se anuncia a todo el gym
 SHOW_MILESTONE_DAYS = 1  # el anuncio se ve en Inicio solo el día que lo logró
 
 
@@ -45,24 +43,20 @@ def _days_back(start: date, end: date) -> list[date]:
 
 def _count(relevant_desc: list[date], ok: set[date], t: date, skip: set[date] = frozenset()) -> int:
     """Seguidos hacia atrás. Hoy (si aún no se cumple) y los comodines por aprobar no rompen."""
-    n = 0
+    return _streak(relevant_desc, ok, t, skip)[0]
+
+
+def _streak(relevant_desc: list[date], ok: set[date], t: date, skip: set[date] = frozenset()) -> tuple[int, date | None]:
+    """(días que cuentan, primer día de la racha actual)."""
+    n, first = 0, None
     for d in relevant_desc:
         if d in ok:
-            n += 1
+            n, first = n + 1, d
         elif d == t or d in skip:
             continue
         else:
             break
-    return n
-
-
-def _kcal_ok_days(member, start: date, end: date) -> set[date]:
-    from apps.nutrition.models import FoodLog, NutritionGoal
-
-    goal = NutritionGoal.objects.filter(member=member).values_list("kcal", flat=True).first()
-    limit = goal * KCAL_TOLERANCE if goal else None
-    rows = FoodLog.objects.filter(member=member, date__range=(start, end)).values("date").annotate(k=Sum("kcal"))
-    return {r["date"] for r in rows if limit is None or (r["k"] or 0) <= limit}
+    return n, first
 
 
 def _wildcards(member, start: date, end: date) -> tuple[set[date], set[date]]:
@@ -134,21 +128,16 @@ def _wildcard_payload(member, training, done) -> dict:
 
 
 def individual(member) -> dict:
+    """Solo entrenamientos: registrar comidas no suma ni rompe ninguna racha."""
     t = today()
     start = t - timedelta(days=LOOKBACK_DAYS)
-    kcal = _kcal_ok_days(member, start, t)
     training, done, pending = _training(member, start, t)
-    day_ok = {d for d in kcal if d not in training or d in done}  # cumplió el día completo
-    overall = _count(_days_back(start, t), day_ok, t, pending)
-    check_milestone(member, overall)
+    days, first = _streak(sorted(training | done, reverse=True), done, t, pending)
+    check_milestone(member, (t - first).days + 1 if first else 0)
+    today_state = {"days": days, "today_done": t in done, "today_is_training": t in training}
     return {
-        "overall": {"days": overall, "today_done": t in day_ok},
-        "kcal": {"days": _count(_days_back(start, t), kcal, t), "today_done": t in kcal},
-        "training": {
-            "days": _count(sorted(training, reverse=True), done, t, pending),
-            "today_done": t in done,
-            "today_is_training": t in training,
-        },
+        "overall": today_state,  # la racha grande (Inicio y Perfil) = entrenamientos
+        "training": today_state,
         "wildcard": _wildcard_payload(member, training, done),
     }
 
@@ -429,8 +418,10 @@ def _months_label(n: int) -> str:
     return "1 mes" if n == 1 else f"{n} meses"
 
 
-def check_milestone(member, overall_days: int) -> StreakMilestone | None:
-    """Si su racha general llegó a 30, 60, 90… días, lo registra una vez y avisa a todo el gym."""
+def check_milestone(member, span_days: int) -> StreakMilestone | None:
+    """Si su racha de entrenamientos lleva 30, 60, 90… días de calendario sin romperse, lo registra una vez
+    y avisa a todo el gym. `span_days` = días desde el primer entrenamiento de la racha actual hasta hoy."""
+    overall_days = span_days
     months = overall_days // MONTH_DAYS
     if months < 1:
         return None

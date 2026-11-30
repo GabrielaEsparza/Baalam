@@ -1,6 +1,6 @@
 import { Link } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
-import { Apple, CalendarPlus, CheckCircle2, ChevronRight, Dumbbell, Flame, Megaphone, Pin, QrCode, Ruler } from "lucide-react";
+import { CalendarPlus, CheckCircle2, ChevronRight, Dumbbell, Flame, Megaphone, Pin, QrCode, Ruler } from "lucide-react";
 import { BigFlame, useStreaks } from "@/features/streaks/StreaksPage";
 import { BirthdayToast } from "./BirthdayToast";
 import { WaterCard } from "./WaterCard";
@@ -210,7 +210,7 @@ export default function HomePage() {
 
 type StreakStar = { member_id: number; full_name: string; avatar_url: string | null; months: number; is_me: boolean };
 
-/** Rachas: kcal, entrenamientos y la mejor racha con su gym sis / gym bro. */
+/** Rachas: entrenamientos y la mejor racha con su gym sis / gym bro. */
 function StreaksCard() {
   const { data } = useStreaks();
   if (!data) return null;
@@ -220,7 +220,7 @@ function StreaksCard() {
       <div className="flex items-center justify-between gap-3">
         <BigFlame days={data.overall.days} />
         <p className={cx("flex-1 text-right text-sm", data.overall.today_done ? "font-semibold text-success" : "text-ink-2")}>
-          {data.overall.today_done ? "Hoy ya cumpliste ✓" : "Cumple hoy para sumar"}
+          {data.overall.today_done ? "Hoy ya entrenaste ✓" : data.overall.today_is_training ? "Hoy te toca entrenar" : "Hoy descansas"}
         </p>
         {data.invites_in.length > 0 ? (
           <span className="rounded-full bg-fire-fill px-2.5 py-0.5 text-xs font-bold text-on-fire">
@@ -231,12 +231,6 @@ function StreaksCard() {
         )}
       </div>
       <div className="flex flex-wrap gap-x-5 gap-y-1 border-t border-line pt-3 text-[15px]">
-        <span className="flex items-center gap-1.5">
-          <Apple className="size-4 text-ink-2" /> <b>{data.kcal.days}</b> kcal
-        </span>
-        <span className="flex items-center gap-1.5">
-          <Dumbbell className="size-4 text-ink-2" /> <b>{data.training.days}</b> entrenos
-        </span>
         {best ? (
           <span className="flex items-center gap-1.5">
             <Flame className="size-4 text-fire" /> <b>{best.streak.days}</b> con {best.person.full_name.split(" ")[0]}
