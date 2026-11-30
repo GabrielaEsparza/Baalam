@@ -122,14 +122,27 @@ class BuddyTests(TestCase):
             self.train(self.a, d)
         for d in (6, 3, 2):
             self.train(self.b, d)
-        # Días 5 y 1: descanso de los dos (no suman ni rompen). Día 4 solo le tocaba a A; día 3 solo a B.
+        # Solo suman los días 6 y 2 (entrenaron los dos). Días 5 y 1: descanso de ambos. Día 4 solo le tocaba
+        # a A y día 3 solo a B: entrenaron, así que no rompen, pero tampoco suman.
         s = self.pair()
-        self.assertEqual((s["days"], s["me_state"], s["them_state"]), (4, "pending", "pending"))
+        self.assertEqual((s["days"], s["me_state"], s["them_state"]), (2, "pending", "pending"))
         self.train(self.a, 0)
         s = self.pair()
-        self.assertEqual((s["days"], s["me_today"], s["them_today"]), (4, True, False))  # falta B para sumar hoy
+        self.assertEqual((s["days"], s["me_today"], s["them_today"]), (2, True, False))  # falta B para sumar hoy
         self.train(self.b, 0)
-        self.assertEqual(self.pair()["days"], 5)
+        self.assertEqual(self.pair()["days"], 3)
+
+    def test_pair_weekend_counts_only_if_both_train(self):
+        inv = streaks.invite(self.a, self.b.id)
+        streaks.accept(self.b, inv["id"])
+        Buddy.objects.filter(id=inv["id"]).update(since=today() - timedelta(days=10))
+        for d in (5, 4):  # p. ej. sábado y domingo: solo A entrena, sin reserva de nadie
+            self.train(self.a, d)
+        for d in (3, 2):  # entrenan los dos
+            for u in (self.a, self.b):
+                self.book(u, d)
+                self.train(u, d)
+        self.assertEqual(self.pair()["days"], 2)
 
     def test_pair_streak_breaks_when_one_misses_and_starts_when_accepted(self):
         inv = streaks.invite(self.a, self.b.id)

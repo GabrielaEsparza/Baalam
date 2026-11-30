@@ -129,7 +129,7 @@ export default function StreaksPage() {
         <Card>
           <EmptyState
             icon={HeartHandshake}
-            text="Invita a alguien del gym a ser tu gym sis o gym bro. Cada día de entrenamiento que los dos cumplan, su racha juntos crece."
+            text="Invita a alguien del gym a ser tu gym sis o gym bro. Cada día que los dos entrenen, su racha juntos crece."
           />
         </Card>
       ) : (
@@ -202,9 +202,9 @@ export default function StreaksPage() {
       )}
 
       <p className="mt-6 text-sm text-ink-2">
-        La racha juntos solo cuenta entrenamientos (registrar comidas no suma aquí). Cada día de entrenamiento suma si
-        los dos entrenaron lo que les tocaba. Los días de descanso no suman ni rompen la racha. Cuando entrenas, tus
-        compas reciben un aviso.
+        La racha juntos suma solo los días en que los dos entrenan (también sábado y domingo, si los dos entrenan).
+        Si a alguno le tocaba entrenar y no lo hizo, se pierde la racha. Los días de descanso no suman ni la rompen.
+        Cuando entrenas, tus compas reciben un aviso.
       </p>
 
       <InviteSheet open={inviting} onClose={() => setInviting(false)} />

@@ -5,9 +5,10 @@
   de descanso no suman ni rompen. Plan con rutina: cuenta si registró su rutina. Plan Clases: cuenta si
   registró asistencia. Registrar comidas NO cuenta para ninguna racha.
 - "1 mes de racha": la racha de entrenamientos lleva 30 días o más de calendario sin romperse.
-- Racha con su gym sis / gym bro: SOLO entrenamientos (registrar comidas no cuenta). Suma cada día de
-  entrenamiento en que los dos entrenaron lo que les tocaba. Los días de descanso (a ninguno le tocaba)
-  no suman ni rompen; si solo a uno le tocaba, cuenta si esa persona entrenó. Cuenta desde que aceptaron.
+- Racha con su gym sis / gym bro: SOLO entrenamientos. Suma +1 únicamente los días en que LOS DOS
+  entrenaron (también sábado y domingo, si los dos entrenaron). Si a alguno le tocaba entrenar (tenía
+  reserva) y no entrenó, la racha se pierde. Los demás días (descanso, o solo uno entrenó sin que al otro
+  le tocara) no suman ni rompen. Cuenta desde que aceptaron.
 
 Hoy suma en cuanto se cumple; si todavía no, la racha no se rompe hasta que termine el día.
 
@@ -150,14 +151,20 @@ def _today_state(t: date, training: set[date], done: set[date]) -> str:
 
 
 def pair_streak(a, b, since: date | None) -> dict:
-    """Racha juntos: solo cuenta entrenar (no las comidas). Los días de descanso de los dos se saltan."""
+    """Racha juntos: +1 solo el día en que los dos entrenaron; se pierde si a uno le tocaba y no entrenó.
+    Hoy (mientras no termina) y los comodines por aprobar no rompen."""
     t = today()
     start = max(since or t, t - timedelta(days=LOOKBACK_DAYS))
     tr_a, done_a, pend_a = _training(a, start, t)
     tr_b, done_b, pend_b = _training(b, start, t)
-    relevant = sorted({d for d in tr_a | tr_b | done_a | done_b if start <= d <= t}, reverse=True)
-    ok = {d for d in relevant if (d not in tr_a or d in done_a) and (d not in tr_b or d in done_b)}
-    days = _count(relevant, ok, t, pend_a | pend_b)
+    pending = pend_a | pend_b
+    days = 0
+    for d in sorted({d for d in tr_a | tr_b | done_a | done_b if start <= d <= t}, reverse=True):
+        missed = (d in tr_a and d not in done_a) or (d in tr_b and d not in done_b)
+        if missed and d != t and d not in pending:
+            break  # a alguien le tocaba entrenar y no entrenó: se pierde la racha
+        if d in done_a and d in done_b:
+            days += 1
     me, them = _today_state(t, tr_a, done_a), _today_state(t, tr_b, done_b)
     return {"days": days, "me_today": me == "done", "them_today": them == "done", "me_state": me, "them_state": them}
 
