@@ -134,3 +134,37 @@ class SessionsTests(TestCase):
         r = self.client.post(f"/api/workouts/today/finish?day_id={w['sessions'][0]['id']}")
         self.assertEqual(r.status_code, 200, r.content)
         self.assertTrue(r.json()["completed"])
+
+
+class LoadRoutineCommandTests(TestCase):
+    def test_preview_saves_nothing_then_confirm_and_no_overwrite(self):
+        import base64
+        import json
+
+        from django.core.management import call_command
+        from django.core.management.base import CommandError
+
+        m = make_member("cmd@t.mx")
+        pay(m, make_plans()[0])
+        data = {"sessions": [
+            {"label": "Mañana", "focus": "Spinning", "sectioned": True,
+             "items": [{"name": "Spinning moderado", "section": "cardio", "sets": 1, "duration_s": 2400}]},
+            {"label": "Tarde", "focus": "Glúteo", "sectioned": True,
+             "items": [{"name": "Hip thrust", "section": "strength", "sets": 4, "reps": 8, "reps_max": 10, "rest_s": 150},
+                       {"name": "Postura del niño", "section": "stretch", "sets": 2, "duration_s": 30}]},
+        ]}
+        b64 = base64.b64encode(json.dumps(data).encode()).decode()
+        args = ["--email", "cmd@t.mx", "--dia", "lunes", "--json-b64", b64]
+        call_command("cargar_rutina", *args)
+        self.assertNotIn(0, ts.routine_detail(m)["days"])
+        self.assertFalse(Exercise.objects.filter(name_es="Hip thrust").exists())
+
+        call_command("cargar_rutina", *args, "--confirmar")
+        days = ts.routine_detail(m)["days"][0]
+        self.assertEqual([(d["label"], d["sectioned"], len(d["items"])) for d in days], [("Mañana", True, 1), ("Tarde", True, 2)])
+        self.assertEqual(days[1]["items"][0]["reps_max"], 10)
+
+        with self.assertRaises(CommandError):
+            call_command("cargar_rutina", *args, "--confirmar")
+        call_command("cargar_rutina", *args, "--confirmar", "--reemplazar")
+        self.assertEqual(Exercise.objects.filter(name_es="Hip thrust").count(), 1)
