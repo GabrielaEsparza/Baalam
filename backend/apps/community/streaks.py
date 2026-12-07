@@ -94,7 +94,12 @@ def _training_days(member, start: date, end: date) -> tuple[set[date], set[date]
     )
     m = current_membership(member)
     if m and m.plan.includes_routine:
-        done = set(WorkoutSession.objects.filter(member=member, date__range=(start, end)).values_list("date", flat=True))
+        # Cuenta si palomeó al menos una serie: abrir la rutina o desmarcar todo no es entrenar.
+        done = set(
+            WorkoutSession.objects.filter(member=member, date__range=(start, end), sets__done=True)
+            .values_list("date", flat=True)
+            .distinct()
+        )
     else:
         done = set(CheckIn.objects.filter(member=member, date__range=(start, end)).values_list("date", flat=True))
     return booked | done, done

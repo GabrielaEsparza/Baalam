@@ -12,7 +12,15 @@ from apps.nutrition.models import FoodLog, NutritionGoal
 from apps.reminders.models import SentReminder
 from apps.schedule.models import Booking, Schedule, Session
 from apps.schedule.services import generate_sessions
-from apps.training.models import WorkoutSession
+from apps.training.models import Exercise, SetLog, WorkoutSession
+
+
+def trained(member, d):
+    """Entrenamiento real: sesión con al menos una serie palomeada."""
+    ws = WorkoutSession.objects.create(member=member, date=d, started_at=timezone.now())
+    ex, _ = Exercise.objects.get_or_create(name_es="Sentadilla")
+    SetLog.objects.create(session=ws, exercise=ex, set_number=1, reps=10, done=True)
+    return ws
 
 
 def eat(member, days_ago: int, kcal: float):
@@ -35,6 +43,16 @@ class IndividualStreakTests(TestCase):
         self.assertNotIn("kcal", ind)
         self.assertEqual((ind["overall"]["days"], ind["training"]["days"]), (0, 0))
 
+    def test_opening_routine_without_done_sets_is_not_training(self):
+        # Abrió la rutina (o marcó y desmarcó una serie) pero no entrenó: no hay racha.
+        ws = WorkoutSession.objects.create(member=self.m, date=today(), started_at=timezone.now())
+        ex = Exercise.objects.create(name_es="Press")
+        SetLog.objects.create(session=ws, exercise=ex, set_number=1, done=False)
+        ind = streaks.individual(self.m)
+        self.assertEqual((ind["overall"]["days"], ind["overall"]["today_done"]), (0, False))
+        SetLog.objects.filter(session=ws).update(done=True)
+        self.assertEqual(streaks.individual(self.m)["overall"]["days"], 1)
+
     def test_routine_today_says_training_day_without_changing_streak(self):
         from apps.training import services as ts
         from apps.training.models import Exercise
@@ -54,7 +72,7 @@ class IndividualStreakTests(TestCase):
             s = Session.objects.get(schedule=sch, date=t - timedelta(days=ago))
             Booking.objects.create(member=self.m, session=s, month=month_key(s.date))
         for ago in (4, 2):
-            WorkoutSession.objects.create(member=self.m, date=t - timedelta(days=ago), started_at=timezone.now())
+            trained(self.m, t - timedelta(days=ago))
         tr = streaks.individual(self.m)["training"]
         self.assertEqual(tr["days"], 2)  # el de hace 6 días no lo registró
         self.assertFalse(tr["today_is_training"])
@@ -112,7 +130,7 @@ class BuddyTests(TestCase):
         Booking.objects.create(member=member, session=s, month=month_key(s.date))
 
     def train(self, member, days_ago: int):
-        WorkoutSession.objects.create(member=member, date=today() - timedelta(days=days_ago), started_at=timezone.now())
+        trained(member, today() - timedelta(days=days_ago))
 
     def pair(self):
         return streaks.overview(self.a)["buddies"][0]["streak"]
@@ -196,7 +214,7 @@ class WildcardTests(TestCase):
             s = Session.objects.get(schedule=self.sch, date=t - timedelta(days=ago))
             Booking.objects.create(member=self.m, session=s, month=month_key(s.date))
         for ago in (2, 3):
-            WorkoutSession.objects.create(member=self.m, date=t - timedelta(days=ago), started_at=timezone.now())
+            trained(self.m, t - timedelta(days=ago))
         # Las pruebas suponen que aún no son las 10 p. m. (a esa hora el comodín de hoy se ofrece primero).
         from unittest import mock
 
@@ -260,7 +278,7 @@ class MilestoneTests(TestCase):
         for ago in range(2, 32, 3):  # del día 29 atrás a ayer: 30 días de calendario
             s = Session.objects.get(schedule=sch, date=t - timedelta(days=ago))
             Booking.objects.create(member=self.m, session=s, month=month_key(s.date))
-            WorkoutSession.objects.create(member=self.m, date=s.date, started_at=timezone.now())
+            trained(self.m, s.date)
 
     def test_one_month_is_announced_once_and_respects_hidden_podium(self):
         from apps.community.models import StreakMilestone
