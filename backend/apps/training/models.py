@@ -58,12 +58,26 @@ class TemplateDay(TimeStamped):
     focus = models.CharField(max_length=60, blank=True, help_text="Fuerza")
     order = models.PositiveSmallIntegerField(default=0)
     weekday = models.PositiveSmallIntegerField(null=True, blank=True, help_text="0=lunes … 6=domingo")
+    slot = models.PositiveSmallIntegerField(default=1, help_text="Sesión del día: 1, 2 o 3")
+    sectioned = models.BooleanField(
+        default=False, help_text="Dividida en calentamiento, pesas, cardio y estiramiento"
+    )
 
     class Meta:
-        ordering = ["order", "id"]
+        ordering = ["order", "slot", "id"]
 
     def __str__(self):
         return f"{self.label} · {self.focus}"
+
+
+class Section(models.TextChoices):
+    WARMUP = "warmup", "Calentamiento"
+    STRENGTH = "strength", "Pesas"
+    CARDIO = "cardio", "Cardio"
+    STRETCH = "stretch", "Estiramiento"
+
+
+SECTION_ORDER = [Section.WARMUP, Section.STRENGTH, Section.CARDIO, Section.STRETCH]
 
 
 class ItemFields(models.Model):
@@ -79,6 +93,9 @@ class ItemFields(models.Model):
         max_length=4, blank=True, help_text="Ejercicios seguidos con la misma letra se alternan serie por serie"
     )
     notes = models.CharField(max_length=200, blank=True)
+    section = models.CharField(
+        max_length=10, choices=Section.choices, blank=True, help_text="Solo cuenta si la sesión está dividida"
+    )
 
     class Meta:
         abstract = True

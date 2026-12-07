@@ -5,28 +5,32 @@ import { Link } from "react-router-dom";
 import { ArrowLeftRight, Check, ChevronDown, ClipboardList, CloudOff, Dumbbell, Flag, Flame, Repeat, RotateCcw, Timer, Trophy, X } from "lucide-react";
 import type { ReactNode } from "react";
 import { api, unwrap, ApiError } from "@/api/client";
-import type { FinishResult, SwapOption, TodayItem, TodayWorkoutFull } from "@/api/types";
+import type { FinishResult, Section, SwapOption, TodayItem, TodaySession, TodayWorkoutFull } from "@/api/types";
 import { ExerciseMedia } from "@/components/ExerciseMedia";
 import { Button, Card, EmptyState, ErrorBox, PageTitle, Sheet, Spinner, cx } from "@/components/ui";
 import { useToast } from "@/components/ui/toast";
 import { useMe } from "@/app/session";
 import { trList } from "@/lib/exercise-i18n";
 import { WD_SHORT, fmtDuration, fmtReps } from "@/lib/format";
+import { SECTIONS, sectionOf, sessionName } from "@/lib/sections";
 
 const KEY = ["workout-today"];
 const QUEUE = "baalam-set-queue";
 type SetBody = { item_id: number; set_number: number; weight_kg: string | null; reps: number | null; done: boolean };
 
-/** Agrupa ejercicios seguidos con la misma superserie (se alternan serie por serie). */
-function toBlocks(items: TodayItem[]): TodayItem[][] {
+/** Agrupa ejercicios seguidos con la misma superserie (se alternan serie por serie).
+ *  En una sesión dividida, una superserie no cruza de sección. */
+function toBlocks(items: TodayItem[], sectioned = false): TodayItem[][] {
   const out: TodayItem[][] = [];
+  const key = (it: TodayItem) => (sectioned ? `${sectionOf(it.section)}|${it.superset_group}` : it.superset_group);
   for (const it of items) {
     const last = out.at(-1);
-    if (last && it.superset_group && last[0].superset_group === it.superset_group) last.push(it);
+    if (last && it.superset_group && key(last[0]) === key(it)) last.push(it);
     else out.push([it]);
   }
   return out;
 }
+const sessionDone = (s: TodaySession) => !!s.session?.finished_at;
 const doneSets = (it: TodayItem) => it.logged.filter((l) => l.done).length;
 const workLabel = (it: TodayItem) => (it.duration_s ? fmtDuration(it.duration_s) : `${fmtReps(it.reps, it.reps_max)} reps`);
 /** Ejercicios largos por tiempo (bici, caminadora): se anotan en minutos, no en segundos. */
@@ -78,6 +82,12 @@ export default function TrainPage() {
   const [pending, setPending] = useState(0);
   const [open, setOpen] = useState<number | null>(null);
   const [picker, setPicker] = useState(false);
+  const [sel, setSel] = useState<number | null>(null);
+  const sessions = data?.sessions ?? [];
+  // Sesión elegida; si no, la primera sin terminar.
+  const cur: TodaySession | null =
+    sessions.find((x) => x.id === sel) ?? sessions.find((x) => !sessionDone(x)) ?? sessions[0] ?? null;
+  const many = sessions.length > 1;
 
   const swap = useMutation({
     mutationFn: async (weekday: number | null) =>
@@ -92,6 +102,7 @@ export default function TrainPage() {
       qc.invalidateQueries({ queryKey: ["podium"] });
       setPicker(false);
       setOpen(null);
+      setSel(null);
       toast(w.swapped_from === null ? "Volviste a la rutina de hoy" : `Hoy haces la rutina del ${WD_LONG[w.swapped_from]}`);
     },
     onError: (e) => toast((e as Error).message, "error"),
@@ -113,7 +124,7 @@ export default function TrainPage() {
   }, [qc, toast]);
 
   // Pantalla siempre encendida durante el entrenamiento.
-  const hasDay = !!data?.day;
+  const hasDay = !!cur;
   useEffect(() => {
     if (!hasDay) return;
     let lock: WakeLockSentinel | null = null;
@@ -131,24 +142,24 @@ export default function TrainPage() {
     mutationFn: (b: SetBody) => unwrap(api.POST("/api/workouts/today/sets", { body: b as never })) as Promise<{ is_pr: boolean; points: number }>,
     onMutate: (b) => {
       // Actualización optimista: el ✓ responde al instante aunque no haya señal.
+      const patch = (items: TodayItem[]) =>
+        items.map((it) =>
+          it.id !== b.item_id
+            ? it
+            : {
+                ...it,
+                logged: [
+                  ...it.logged.filter((l) => l.set_number !== b.set_number),
+                  { set_number: b.set_number, weight_kg: b.weight_kg, reps: b.reps, done: b.done, is_pr: false },
+                ],
+              },
+        );
       qc.setQueryData<TodayWorkoutFull>(KEY, (old) => {
-        if (!old?.day) return old;
+        if (!old?.sessions?.length) return old;
         return {
           ...old,
-          day: {
-            ...old.day,
-            items: old.day.items.map((it) =>
-              it.id !== b.item_id
-                ? it
-                : {
-                    ...it,
-                    logged: [
-                      ...it.logged.filter((l) => l.set_number !== b.set_number),
-                      { set_number: b.set_number, weight_kg: b.weight_kg, reps: b.reps, done: b.done, is_pr: false },
-                    ],
-                  },
-            ),
-          },
+          sessions: old.sessions.map((x) => ({ ...x, items: patch(x.items) })),
+          day: old.day && { ...old.day, items: patch(old.day.items) },
         };
       });
     },
@@ -167,9 +178,12 @@ export default function TrainPage() {
   });
 
   const finish = useMutation({
-    mutationFn: async () => (await unwrap(api.POST("/api/workouts/today/finish"))) as unknown as FinishResult,
+    mutationFn: async (dayId: number) =>
+      (await unwrap(api.POST("/api/workouts/today/finish", { params: { query: { day_id: dayId } } }))) as unknown as FinishResult,
     onSuccess: (r) => {
       setSummary(r);
+      setSel(null);
+      setOpen(null);
       navigator.vibrate?.([80, 60, 160]);
       qc.invalidateQueries({ queryKey: KEY });
       qc.invalidateQueries({ queryKey: ["home"] });
@@ -178,7 +192,12 @@ export default function TrainPage() {
     onError: (e) => toast((e as Error).message, "error"),
   });
 
-  const blocks = toBlocks(data?.day?.items ?? []);
+  // Bloques en orden; en sesiones divididas, sección por sección (calentamiento → estiramiento).
+  const blocks: TodayItem[][] = cur
+    ? cur.sectioned
+      ? SECTIONS.flatMap(({ value }) => toBlocks(cur.items.filter((i) => sectionOf(i.section) === value), true))
+      : toBlocks(cur.items)
+    : [];
   const onSetDone = useCallback(
     (item: TodayItem, b: SetBody) => {
       logSet.mutate(b);
@@ -197,7 +216,7 @@ export default function TrainPage() {
   if (isLoading) return <Spinner />;
   if (error || !data) return <ErrorBox error={error} onRetry={refetch} />;
 
-  const items = data.day?.items ?? [];
+  const items = cur?.items ?? [];
   const planned = items.reduce((a, i) => a + i.sets, 0);
   const done = items.reduce((a, i) => a + i.logged.filter((l) => l.done).length, 0);
   const firstOpen = blocks.findIndex((bl) => bl.some((i) => doneSets(i) < i.sets));
@@ -234,7 +253,7 @@ export default function TrainPage() {
         </div>
       )}
 
-      {!data.day ? (
+      {!cur ? (
         <>
           <PageTitle accent="hoy">Entrena</PageTitle>
           <Card>
@@ -271,8 +290,30 @@ export default function TrainPage() {
                 </button>
               )}
             </div>
+            {many && (
+              <div className="mb-3 flex flex-wrap gap-1.5" role="tablist" aria-label="Sesiones de hoy">
+                {sessions.map((x) => (
+                  <button
+                    key={x.id}
+                    role="tab"
+                    aria-selected={x.id === cur.id}
+                    onClick={() => {
+                      setSel(x.id);
+                      setOpen(null);
+                    }}
+                    className={cx(
+                      "flex h-10 max-w-[12rem] items-center gap-1.5 rounded-full border px-3.5 text-sm font-semibold transition",
+                      x.id === cur.id ? "border-fire-fill bg-fire-fill text-on-fire" : "border-line text-ink-2 hover:text-ink",
+                    )}
+                  >
+                    <span className="truncate">{sessionName(x)}</span>
+                    {sessionDone(x) && <Check className="size-4 shrink-0" aria-label="terminada" />}
+                  </button>
+                ))}
+              </div>
+            )}
             <h1 className="t-display">
-              {data.day.label || "Entrenamiento"} {data.day.focus && <span className="text-fire">· {data.day.focus}</span>}
+              {sessionName(cur, many)} {cur.focus && <span className="text-fire">· {cur.focus}</span>}
             </h1>
             <div className="mt-3 flex items-center gap-3">
               <div className="h-2.5 flex-1 overflow-hidden rounded-full bg-surface-2">
@@ -293,7 +334,12 @@ export default function TrainPage() {
             {blocks.map((bl, idx) => {
               const number = blocks.slice(0, idx).reduce((a, x) => a + x.length, 0) + 1;
               const toggle = () => setOpen(openIdx === idx ? -1 : idx);
-              return bl.length > 1 ? (
+              const section = sectionOf(bl[0].section);
+              const header =
+                cur.sectioned && (idx === 0 || sectionOf(blocks[idx - 1][0].section) !== section) ? (
+                  <SectionHeader key={`h-${section}`} section={section} items={cur.items.filter((i) => sectionOf(i.section) === section)} />
+                ) : null;
+              const card = bl.length > 1 ? (
                 <SupersetCard key={bl[0].id} items={bl} number={number} expanded={openIdx === idx} onToggle={toggle} onSet={onSetDone} />
               ) : (
                 <ExerciseCard
@@ -305,11 +351,12 @@ export default function TrainPage() {
                   onSet={(b) => onSetDone(bl[0], b)}
                 />
               );
+              return header ? [header, card] : card;
             })}
           </div>
 
-          <Button full className="mt-6" icon={Flag} loading={finish.isPending} disabled={done === 0} onClick={() => finish.mutate()}>
-            {data.session?.finished_at ? "Actualizar resumen" : "Terminar entrenamiento"}
+          <Button full className="mt-6" icon={Flag} loading={finish.isPending} disabled={done === 0} onClick={() => finish.mutate(cur.id)}>
+            {sessionDone(cur) ? "Actualizar resumen" : many ? `Terminar ${sessionName(cur).toLowerCase()}` : "Terminar entrenamiento"}
           </Button>
           {done > 0 && done < planned * 0.8 && (
             <p className="mt-2 text-center text-sm text-ink-2">Completa al menos el 80 % de las series para sumar puntos.</p>
@@ -410,7 +457,8 @@ function SwapOptions({
                 </span>
                 <span className="block truncate text-sm text-ink-2">
                   {o.label || "Entrenamiento"}
-                  {o.focus && ` · ${o.focus}`} · {o.exercises} ejercicios
+                  {o.focus && ` · ${o.focus}`}
+                  {o.sessions > 1 && ` · ${o.sessions} sesiones`} · {o.exercises} ejercicios
                 </span>
               </span>
               {active && <Check className="size-5 shrink-0 text-purple dark:text-orchid" />}
@@ -419,6 +467,21 @@ function SwapOptions({
         );
       })}
     </ul>
+  );
+}
+
+function SectionHeader({ section, items }: { section: Section; items: TodayItem[] }) {
+  const meta = SECTIONS.find((x) => x.value === section)!;
+  const Icon = meta.icon;
+  const total = items.reduce((a, i) => a + i.sets, 0);
+  const done = items.reduce((a, i) => a + Math.min(doneSets(i), i.sets), 0);
+  return (
+    <h2 className="flex items-center gap-2 pt-2 text-sm font-bold uppercase tracking-wide text-orchid">
+      <Icon className="size-4" /> {meta.label}
+      <span className="ml-auto font-semibold normal-case tracking-normal tabular-nums text-ink-2">
+        {done >= total ? <Check className="size-4 text-success" aria-label="completa" /> : `${done}/${total}`}
+      </span>
+    </h2>
   );
 }
 

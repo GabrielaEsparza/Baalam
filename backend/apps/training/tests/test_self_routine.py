@@ -51,7 +51,7 @@ class SelfRoutineTests(TestCase):
         self.client.force_login(self.m)
         self.assertTrue(self.client.get("/api/me").json()["features"]["self_routine"])
         self.assertEqual(self.put_day(self.m.id).status_code, 200)
-        self.assertEqual(self.client.get(f"/api/coach/routines/{self.m.id}").json()["days"]["0"]["label"], "Día A")
+        self.assertEqual(self.client.get(f"/api/coach/routines/{self.m.id}").json()["days"]["0"][0]["label"], "Día A")
         self.assertEqual(self.client.get("/api/coach/exercises").status_code, 200)
         # No puede tocar la rutina de otra persona ni crear ejercicios propios del gym
         self.assertEqual(self.put_day(self.other.id).status_code, 403)

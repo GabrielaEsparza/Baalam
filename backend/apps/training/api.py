@@ -28,11 +28,13 @@ class ItemIn(Schema):
     rest_s: int = Field(90, ge=0, le=900)
     superset_group: str = Field("", max_length=4)
     notes: str = ""
+    section: str = Field("", max_length=10)
 
 
 class DayIn(Schema):
     label: str = ""
     focus: str = ""
+    sectioned: bool = False
     items: list[ItemIn] = []
 
 
@@ -75,7 +77,7 @@ class SetIn(Schema):
     item_id: int
     set_number: int = Field(ge=1, le=20)
     weight_kg: Decimal | None = Field(None, ge=0, le=500)
-    reps: int | None = Field(None, ge=0, le=500)
+    reps: int | None = Field(None, ge=0, le=7200)  # en ejercicios por tiempo son segundos
     done: bool = True
 
 
@@ -107,8 +109,9 @@ def clear_swap(request):
 
 
 @router.post("/workouts/today/finish", response=dict)
-def finish(request):
-    return services.finish_session(request.user)
+def finish(request, day_id: int | None = None):
+    """Termina una sesión de hoy (`day_id`); sin él, la primera."""
+    return services.finish_session(request.user, day_id)
 
 
 # ---------------- Coach: catálogo ExerciseDB (proxy con caché) ----------------
@@ -209,10 +212,18 @@ def routine(request, member_id: int):
 
 @coach_router.put("/routines/{member_id}/days/{weekday}", response=dict)
 @routine_editor_required
-def save_day(request, member_id: int, weekday: int, data: DayIn):
+def save_day(request, member_id: int, weekday: int, data: DayIn, slot: int = 1):
+    """Guarda una sesión del día (`slot` 1 a 3). Sin ejercicios ni nombre, la sesión se borra."""
     member = get_object_or_404(User, id=member_id)
     return services.save_day(
-        member, weekday, label=data.label, focus=data.focus, items=[i.dict() for i in data.items], by=request.user
+        member,
+        weekday,
+        label=data.label,
+        focus=data.focus,
+        items=[i.dict() for i in data.items],
+        slot=slot,
+        sectioned=data.sectioned,
+        by=request.user,
     )
 
 

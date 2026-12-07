@@ -21,7 +21,7 @@ export function useMemberRoutine(memberId: number) {
 }
 
 type ItemLike = Pick<RoutineItem, "sets" | "reps" | "duration_s" | "target_weight_kg" | "rest_s" | "notes"> &
-  Partial<Pick<RoutineItem, "reps_max" | "superset_group">> & {
+  Partial<Pick<RoutineItem, "reps_max" | "superset_group" | "section">> & {
   exercise: { id: number };
 };
 
@@ -35,27 +35,39 @@ const toIn = (i: ItemLike) => ({
   rest_s: i.rest_s,
   superset_group: i.superset_group ?? "",
   notes: i.notes ?? "",
+  section: i.section ?? "",
 });
 
-export async function putDay(qc: QueryClient, memberId: number, weekday: number, day: { label: string; focus: string; items: ItemLike[] }) {
+/** Guarda una sesión (`slot` 1–3) de un día. Sin ejercicios ni nombre, la sesión se borra. */
+export async function putDay(
+  qc: QueryClient,
+  memberId: number,
+  weekday: number,
+  slot: number,
+  day: { label: string; focus: string; sectioned?: boolean; items: ItemLike[] },
+) {
   const saved = (await unwrap(
     api.PUT("/api/coach/routines/{member_id}/days/{weekday}", {
-      params: { path: { member_id: memberId, weekday } },
-      body: { label: day.label, focus: day.focus, items: day.items.map(toIn) } as never,
+      params: { path: { member_id: memberId, weekday }, query: { slot } },
+      body: { label: day.label, focus: day.focus, sectioned: !!day.sectioned, items: day.items.map(toIn) } as never,
     }),
   )) as unknown as RoutineDay;
   qc.setQueryData<MemberRoutine>(routineKey(memberId), (old) => {
     if (!old) return old;
+    const key = String(weekday);
+    const rest = (old.days[key] ?? []).filter((d) => d.slot !== slot);
+    const keep = saved.items.length || saved.label || saved.focus;
+    const list = (keep ? [...rest, saved] : rest).sort((a, b) => a.slot - b.slot);
     const days = { ...old.days };
-    if (saved.items.length || saved.label || saved.focus) days[String(weekday)] = saved;
-    else delete days[String(weekday)];
+    if (list.length) days[key] = list;
+    else delete days[key];
     return { ...old, days };
   });
   qc.invalidateQueries({ queryKey: ["coach", "routine-members"] });
   return saved;
 }
 
-/** Agrega un ejercicio al final de un día (lee la rutina actual primero). */
+/** Agrega un ejercicio al final de la primera sesión de un día (lee la rutina actual primero). */
 export function useAppendToDay() {
   const qc = useQueryClient();
   return useMutation({
@@ -65,8 +77,8 @@ export function useAppendToDay() {
         queryFn: async () =>
           (await unwrap(api.GET("/api/coach/routines/{member_id}", { params: { path: { member_id: memberId } } }))) as unknown as MemberRoutine,
       });
-      const day = r.days[String(weekday)] ?? { label: "", focus: "", items: [] };
-      return putDay(qc, memberId, weekday, { ...day, items: [...day.items, draft] });
+      const day = r.days[String(weekday)]?.[0] ?? { slot: 1, label: "", focus: "", sectioned: false, items: [] };
+      return putDay(qc, memberId, weekday, day.slot, { ...day, items: [...day.items, draft] });
     },
   });
 }

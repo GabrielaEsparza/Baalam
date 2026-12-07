@@ -1,7 +1,8 @@
 """Rutina semanal personalizada (Plan Rutina), biblioteca de ejercicios y registro de series.
 
-Modelo: cada miembro tiene UNA rutina activa (RoutineTemplate con member) con un
-TemplateDay por día de la semana que entrena; cada día tiene sus TemplateItem.
+Modelo: cada miembro tiene UNA rutina activa (RoutineTemplate con member) con hasta
+MAX_SLOTS TemplateDay (sesiones) por día de la semana; cada sesión tiene sus TemplateItem
+y, si el coach quiere, se divide en secciones (calentamiento, pesas, cardio, estiramiento).
 Lo que el miembro registra va a WorkoutSession/SetLog, así editar la rutina no
 altera el historial.
 """
@@ -19,9 +20,21 @@ from apps.podium import services as podium
 from apps.podium.models import PointsLedger
 
 from . import exercisedb
-from .models import DaySwap, Exercise, RoutineTemplate, ScheduledWorkout, SetLog, TemplateDay, TemplateItem, WorkoutSession
+from .models import (
+    SECTION_ORDER,
+    DaySwap,
+    Exercise,
+    RoutineTemplate,
+    ScheduledWorkout,
+    Section,
+    SetLog,
+    TemplateDay,
+    TemplateItem,
+    WorkoutSession,
+)
 
 WORKOUT_DONE_RATIO = 0.8
+MAX_SLOTS = 3
 
 
 # ---------------- Biblioteca ----------------
@@ -123,21 +136,41 @@ def active_routine(member, create: bool = True, by=None) -> RoutineTemplate | No
 
 
 def routine_detail(member) -> dict:
+    """`days[weekday]` = lista de sesiones de ese día (1 a 3), ordenadas."""
     r = active_routine(member, create=False)
-    days = {}
+    days: dict[int, list] = {}
     if r:
-        for d in r.days.filter(weekday__isnull=False).prefetch_related("items__exercise"):
-            days[d.weekday] = day_payload(d)
-    return {"routine_id": r.id if r else None, "days": days}
+        for d in r.days.filter(weekday__isnull=False).order_by("slot", "id").prefetch_related("items__exercise"):
+            days.setdefault(d.weekday, []).append(day_payload(d))
+    return {"routine_id": r.id if r else None, "days": days, "max_sessions": MAX_SLOTS}
 
 
 def day_payload(d: TemplateDay) -> dict:
     return {
+        "id": d.id,
         "weekday": d.weekday,
+        "slot": d.slot,
         "label": d.label,
         "focus": d.focus,
+        "sectioned": d.sectioned,
         "items": [item_payload(i) for i in d.items.all().order_by("order", "id")],
     }
+
+
+def _sessions_of(routine: RoutineTemplate | None, weekday: int):
+    if not routine:
+        return []
+    return list(
+        routine.days.filter(weekday=weekday).order_by("slot", "id").prefetch_related("items__exercise")
+    )
+
+
+def _session_with_items(routine, weekday: int, slot: int | None = None):
+    """La sesión indicada, o la primera con ejercicios."""
+    for d in _sessions_of(routine, weekday):
+        if (slot is None or d.slot == slot) and d.items.exists():
+            return d
+    return None
 
 
 VIDEO_EXT = (".mp4", ".webm", ".mov", ".m4v")
@@ -177,7 +210,22 @@ def item_payload(i: TemplateItem) -> dict:
         "rest_s": i.rest_s,
         "superset_group": i.superset_group,
         "notes": i.notes,
+        "section": i.section,
     }
+
+
+def _section_of(it: dict) -> str:
+    s = it.get("section") or ""
+    return s if s in Section.values else ""
+
+
+def order_by_section(items: list[dict]) -> list[dict]:
+    """Sesión dividida: calentamiento → pesas → cardio → estiramiento, conservando el orden
+    del coach dentro de cada sección. Lo que no tenga sección cuenta como pesas."""
+    rank = {s: n for n, s in enumerate(SECTION_ORDER)}
+    for it in items:
+        it["section"] = _section_of(it) or Section.STRENGTH
+    return sorted(items, key=lambda it: rank[it["section"]])  # sorted es estable
 
 
 def normalize_groups(groups: list[str]) -> list[str]:
@@ -199,8 +247,19 @@ def normalize_groups(groups: list[str]) -> list[str]:
 
 
 @transaction.atomic
-def save_day(member, weekday: int, *, label: str, focus: str, items: list[dict], by=None) -> dict:
-    """Reemplaza los ejercicios de un día. Las sesiones ya registradas no cambian."""
+def save_day(
+    member,
+    weekday: int,
+    *,
+    label: str,
+    focus: str,
+    items: list[dict],
+    slot: int = 1,
+    sectioned: bool = False,
+    by=None,
+) -> dict:
+    """Reemplaza los ejercicios de una sesión del día. Las sesiones ya registradas no cambian.
+    Una sesión sin ejercicios ni nombre se borra."""
     from apps.accounts.services import ensure_member
 
     ensure_member(member)
@@ -210,18 +269,32 @@ def save_day(member, weekday: int, *, label: str, focus: str, items: list[dict],
         raise ServiceError("Su plan no incluye rutina personalizada.", "no_routine", 400)
     if not 0 <= weekday <= 6:
         raise ServiceError("Día inválido.")
+    if not 1 <= slot <= MAX_SLOTS:
+        raise ServiceError(f"Cada día admite hasta {MAX_SLOTS} sesiones.")
     r = active_routine(member, by=by)
     day, _ = TemplateDay.objects.get_or_create(
-        template=r, weekday=weekday, defaults={"label": label or "", "order": weekday}
+        template=r, weekday=weekday, slot=slot, defaults={"label": label or "", "order": weekday}
     )
     day.label, day.focus = (label or "").strip()[:40], (focus or "").strip()[:60]
+    day.sectioned = bool(sectioned)
     day.save()
     ids = [it["exercise_id"] for it in items]
     found = set(Exercise.objects.filter(id__in=ids).values_list("id", flat=True))
     if missing := set(ids) - found:
         raise ServiceError(f"Ejercicio no encontrado: {sorted(missing)}", "not_found", 404)
     day.items.all().delete()
-    groups = normalize_groups([it.get("superset_group") or "" for it in items])
+    items = [dict(it) for it in items]
+    if sectioned:
+        items = order_by_section(items)
+    # Una superserie no cruza de una sección a otra.
+    groups = normalize_groups(
+        [
+            (f"{it['section']}|{it['superset_group']}" if sectioned else it["superset_group"])
+            if it.get("superset_group")
+            else ""
+            for it in items
+        ]
+    )
     for n, it in enumerate(items):
         reps, reps_max = it.get("reps"), it.get("reps_max")
         if it.get("duration_s"):
@@ -240,32 +313,55 @@ def save_day(member, weekday: int, *, label: str, focus: str, items: list[dict],
             rest_s=max(0, min(int(it.get("rest_s") if it.get("rest_s") is not None else 90), 900)),
             superset_group=groups[n],
             notes=(it.get("notes") or "")[:200],
+            section=_section_of(it),
         )
     if not items and not day.label and not day.focus:
         day.delete()
-        return {"weekday": weekday, "label": "", "focus": "", "items": []}
+        return {"id": None, "weekday": weekday, "slot": slot, "label": "", "focus": "", "sectioned": False, "items": []}
     return day_payload(day)
 
 
+def _item_in(i: dict) -> dict:
+    return {
+        "exercise_id": i["exercise"]["id"],
+        "sets": i["sets"],
+        "reps": i["reps"],
+        "reps_max": i["reps_max"],
+        "duration_s": i["duration_s"],
+        "target_weight_kg": i["target_weight_kg"],
+        "rest_s": i["rest_s"],
+        "superset_group": i["superset_group"],
+        "notes": i["notes"],
+        "section": i.get("section", ""),
+    }
+
+
+@transaction.atomic
 def copy_day(member, from_weekday: int, to_weekday: int, by=None) -> dict:
-    d = routine_detail(member)["days"].get(from_weekday)
-    if not d:
+    """Copia todas las sesiones de un día a otro (reemplaza las del día destino).
+    Devuelve la primera sesión copiada."""
+    sessions = routine_detail(member)["days"].get(from_weekday) or []
+    sessions = [s for s in sessions if s["items"]]
+    if not sessions:
         raise ServiceError("Ese día no tiene ejercicios.")
-    items = [
-        {
-            "exercise_id": i["exercise"]["id"],
-            "sets": i["sets"],
-            "reps": i["reps"],
-            "reps_max": i["reps_max"],
-            "duration_s": i["duration_s"],
-            "target_weight_kg": i["target_weight_kg"],
-            "rest_s": i["rest_s"],
-            "superset_group": i["superset_group"],
-            "notes": i["notes"],
-        }
-        for i in d["items"]
+    if from_weekday == to_weekday:
+        raise ServiceError("Elige otro día.")
+    r = active_routine(member, by=by)
+    r.days.filter(weekday=to_weekday, slot__gt=len(sessions)).delete()
+    out = [
+        save_day(
+            member,
+            to_weekday,
+            label=s["label"],
+            focus=s["focus"],
+            items=[_item_in(i) for i in s["items"]],
+            slot=n,
+            sectioned=s["sectioned"],
+            by=by,
+        )
+        for n, s in enumerate(sessions, start=1)
     ]
-    return save_day(member, to_weekday, label=d["label"], focus=d["focus"], items=items, by=by)
+    return out[0]
 
 
 # ---------------- Lado del miembro ----------------
@@ -283,15 +379,22 @@ def is_swapped(member, on: date | None = None) -> bool:
     return _swap_for(member, on or today()) is not None
 
 
-def _today_day(member, on: date | None = None) -> TemplateDay | None:
+def _today_days(member, on: date | None = None) -> list[TemplateDay]:
+    """Sesiones con ejercicios que le tocan hoy (o las del día que repone), en orden."""
     on = on or today()
     r = active_routine(member, create=False)
     if not r:
-        return None
+        return []
     swap = _swap_for(member, on)
-    if swap and swap.template_day.template_id == r.id:
-        return r.days.filter(id=swap.template_day_id).prefetch_related("items__exercise").first()
-    return r.days.filter(weekday=on.weekday()).prefetch_related("items__exercise").first()
+    weekday = swap.template_day.weekday if swap and swap.template_day.template_id == r.id else on.weekday()
+    return [d for d in _sessions_of(r, weekday) if d.items.all()]
+
+
+def _today_day(member, on: date | None = None, day_id: int | None = None) -> TemplateDay | None:
+    days = _today_days(member, on)
+    if day_id is not None:
+        return next((d for d in days if d.id == day_id), None)
+    return days[0] if days else None
 
 
 def _attendance_refs(member, on: date) -> list[str]:
@@ -311,8 +414,8 @@ def swap_day(member, weekday: int) -> dict:
     _require_routine_access(member)
     t = today()
     r = active_routine(member, create=False)
-    day = r.days.filter(weekday=weekday).first() if r else None
-    if not day or not day.items.exists():
+    day = _session_with_items(r, weekday)
+    if not day:
         raise ServiceError("Ese día no tiene rutina.", "not_found", 404)
     if weekday == t.weekday():
         return clear_swap(member)
@@ -339,22 +442,36 @@ def clear_swap(member) -> dict:
     return today_workout(member)
 
 
+def _est_minutes(items) -> int:
+    est = sum(i.sets * ((i.duration_s or 45) + i.rest_s) for i in items) / 60
+    return max(10, round(est / 5) * 5)
+
+
 def today_workout_brief(member) -> dict | None:
-    """Tarjeta de Inicio: 'Hoy · Día A · Fuerza · 6 ejercicios · ~50 min'."""
-    day = _today_day(member)
-    if day:
+    """Tarjeta de Inicio: 'Hoy · Día A · Fuerza · 6 ejercicios · ~50 min'. Con varias sesiones
+    muestra la siguiente pendiente."""
+    days = _today_days(member)
+    if days:
+        t = today()
+        sessions = {
+            s.template_day_id: s for s in WorkoutSession.objects.filter(member=member, date=t, template_day__in=days)
+        }
+        state = {
+            d.id: "done" if sessions.get(d.id) and sessions[d.id].finished_at else ("in_progress" if d.id in sessions else "planned")
+            for d in days
+        }
+        day = next((d for d in days if state[d.id] != "done"), days[-1])
         items = list(day.items.all())
-        if not items:
-            return None
-        est = sum(i.sets * ((i.duration_s or 45) + i.rest_s) for i in items) / 60
-        s = WorkoutSession.objects.filter(member=member, date=today(), template_day=day).first()
+        done = sum(1 for v in state.values() if v == "done")
         return {
             "id": day.id,
-            "title": day.label or "Entrenamiento",
+            "title": day.label or ("Sesión %d" % day.slot if len(days) > 1 else "Entrenamiento"),
             "focus": day.focus,
             "exercises": len(items),
-            "est_minutes": max(10, round(est / 5) * 5),
-            "status": "done" if s and s.finished_at else ("in_progress" if s else "planned"),
+            "est_minutes": _est_minutes(items),
+            "status": "done" if done == len(days) else ("in_progress" if any(v != "planned" for v in state.values()) else "planned"),
+            "sessions": len(days),
+            "sessions_done": done,
         }
     # Compatibilidad con entrenamientos programados por fecha
     w = ScheduledWorkout.objects.filter(member=member, date=today()).exclude(status="moved").first()
@@ -377,40 +494,13 @@ def _last_weights(member, exercise_ids) -> dict[int, Decimal]:
     return out
 
 
-def today_workout(member) -> dict:
-    t = today()
-    day = _today_day(member, t)
-    r = active_routine(member, create=False)
-    week = []
-    if r:
-        week = sorted(
-            d.weekday for d in r.days.filter(weekday__isnull=False) if d.items.exists()
-        )
-    swap = _swap_for(member, t)
-    options = []
-    if r:
-        options = [
-            {"weekday": d.weekday, "label": d.label, "focus": d.focus, "exercises": d.items.count()}
-            for d in r.days.filter(weekday__isnull=False).order_by("weekday")
-            if d.items.exists()
-        ]
-    base = {
-        "weekday": t.weekday(),
-        "routine_weekdays": week,
-        "options": options,
-        "swapped_from": swap.template_day.weekday if swap else None,
-    }
-    if not day or not day.items.exists():
-        return {**base, "day": None, "session": None}
-    items = list(day.items.all().order_by("order", "id"))
-    last = _last_weights(member, [i.exercise_id for i in items])
-    session = WorkoutSession.objects.filter(member=member, date=t, template_day=day).first()
+def _session_payload(day: TemplateDay, session: WorkoutSession | None, last: dict) -> dict:
     logs = {}
     if session:
         for sl in session.sets.all():
             logs[(sl.exercise_id, sl.set_number)] = sl
-    payload_items = []
-    for i in items:
+    items = []
+    for i in day.items.all().order_by("order", "id"):
         p = item_payload(i)
         p["last_weight_kg"] = last.get(i.exercise_id)
         p["logged"] = [
@@ -424,15 +514,62 @@ def today_workout(member) -> dict:
             for n in range(1, i.sets + 1)
             if (i.exercise_id, n) in logs
         ]
-        payload_items.append(p)
+        items.append(p)
     return {
-        **base,
-        "day": {"id": day.id, "label": day.label, "focus": day.focus, "items": payload_items},
+        "id": day.id,
+        "slot": day.slot,
+        "label": day.label,
+        "focus": day.focus,
+        "sectioned": day.sectioned,
+        "items": items,
         "session": (
             {"id": session.id, "started_at": session.started_at, "finished_at": session.finished_at}
             if session
             else None
         ),
+    }
+
+
+def today_workout(member) -> dict:
+    t = today()
+    days = _today_days(member, t)
+    r = active_routine(member, create=False)
+    with_items = (
+        [d for d in r.days.filter(weekday__isnull=False).order_by("weekday", "slot").prefetch_related("items") if d.items.all()]
+        if r
+        else []
+    )
+    by_weekday: dict[int, list[TemplateDay]] = {}
+    for d in with_items:
+        by_weekday.setdefault(d.weekday, []).append(d)
+    swap = _swap_for(member, t)
+    base = {
+        "weekday": t.weekday(),
+        "routine_weekdays": sorted(by_weekday),
+        "options": [
+            {
+                "weekday": wd,
+                "label": ds[0].label,
+                "focus": ds[0].focus,
+                "exercises": sum(len(d.items.all()) for d in ds),
+                "sessions": len(ds),
+            }
+            for wd, ds in sorted(by_weekday.items())
+        ],
+        "swapped_from": swap.template_day.weekday if swap else None,
+    }
+    if not days:
+        return {**base, "sessions": [], "day": None, "session": None}
+    last = _last_weights(member, [i.exercise_id for d in days for i in d.items.all()])
+    logged = {s.template_day_id: s for s in WorkoutSession.objects.filter(member=member, date=t, template_day__in=days)}
+    sessions = [_session_payload(d, logged.get(d.id), last) for d in days]
+    first = sessions[0]
+    return {
+        **base,
+        "sessions": sessions,
+        # Compatibilidad: la primera sesión del día.
+        "day": {k: first[k] for k in ("id", "label", "focus", "items")},
+        "session": first["session"],
     }
 
 
@@ -510,8 +647,18 @@ CARDIO_METS = [
 CARDIO_DEFAULT_MET = 7.0
 
 
-def cardio_met(ex) -> float | None:
-    """MET del ejercicio si es cardio; None si es de fuerza."""
+STRETCH_MET = 2.3  # estiramiento / movilidad
+
+
+def cardio_met(ex, section: str = "") -> float | None:
+    """MET del ejercicio si se cuenta por tiempo (cardio o estiramiento); None si es de fuerza.
+    En una sesión dividida manda la sección que eligió el coach."""
+    if section == Section.STRETCH:
+        return STRETCH_MET
+    if section == Section.CARDIO:
+        return cardio_met(ex) or CARDIO_DEFAULT_MET
+    if section in (Section.STRENGTH, Section.WARMUP):
+        return None
     text = f" {ex.equipment} {ex.muscle_group} {ex.name_es} {ex.name_en} ".lower()
     for words, met in CARDIO_METS:
         if any(w in text for w in words):
@@ -538,7 +685,7 @@ def estimate_kcal(member, items: list, done_sets: list, real_minutes: float) -> 
     # Cardio: su tiempo real (lo que anotó en la serie, o lo planeado) × su MET.
     cardio_kcal_h, cardio_s, strength = 0.0, 0, []
     for i, log in done:
-        met = cardio_met(i.exercise)
+        met = cardio_met(i.exercise, i.section if getattr(getattr(i, "day", None), "sectioned", False) else "")
         if met:
             secs = min((log.reps if i.duration_s and log.reps else None) or i.duration_s or WORK_S_PER_SET, 3 * 3600)
             cardio_kcal_h += met * secs / 3600
@@ -564,8 +711,8 @@ def estimate_kcal(member, items: list, done_sets: list, real_minutes: float) -> 
 
 
 @transaction.atomic
-def finish_session(member) -> dict:
-    day = _today_day(member)
+def finish_session(member, day_id: int | None = None) -> dict:
+    day = _today_day(member, day_id=day_id)
     session = WorkoutSession.objects.filter(member=member, date=today(), template_day=day).first() if day else None
     if not session:
         raise ServiceError("Aún no registras ninguna serie hoy.")
@@ -589,7 +736,7 @@ def finish_session(member) -> dict:
         PointsLedger.objects.filter(member=member, ref__startswith=f"pr:{session.id}:").values_list("points", flat=True)
     )
     real_min = (session.finished_at - session.started_at).total_seconds() / 60
-    kcal = estimate_kcal(member, list(day.items.select_related("exercise")), done_sets, real_min)
+    kcal = estimate_kcal(member, list(day.items.select_related("exercise", "day")), done_sets, real_min)
     return {
         "kcal_estimate": kcal["kcal"],
         "kcal_weight_kg": kcal["weight_kg"],

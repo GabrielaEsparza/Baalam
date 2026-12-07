@@ -2941,6 +2941,11 @@ export interface components {
              */
             focus: string;
             /**
+             * Sectioned
+             * @default false
+             */
+            sectioned: boolean;
+            /**
              * Items
              * @default []
              */
@@ -2978,6 +2983,11 @@ export interface components {
              * @default
              */
             notes: string;
+            /**
+             * Section
+             * @default
+             */
+            section: string;
         };
         /** CopyIn */
         CopyIn: {
@@ -3902,7 +3912,10 @@ export interface operations {
     };
     apps_training_api_finish: {
         parameters: {
-            query?: never;
+            query?: {
+                /** Day Id */
+                day_id?: number | null;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -5781,7 +5794,10 @@ export interface operations {
     };
     apps_training_api_save_day: {
         parameters: {
-            query?: never;
+            query?: {
+                /** Slot */
+                slot?: number;
+            };
             header?: never;
             path: {
                 member_id: number;

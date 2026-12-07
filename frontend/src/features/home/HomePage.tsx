@@ -117,7 +117,10 @@ export default function HomePage() {
             <Dumbbell className="size-6" strokeWidth={1.75} />
           </div>
           <div className="min-w-0 flex-1">
-            <p className="t-label">Hoy</p>
+            <p className="t-label">
+              Hoy
+              {(workout.sessions ?? 1) > 1 && ` · ${workout.sessions_done ?? 0}/${workout.sessions} sesiones`}
+            </p>
             <p className="truncate font-display text-xl font-bold uppercase">
               {workout.title}
               {workout.focus && ` · ${workout.focus}`}

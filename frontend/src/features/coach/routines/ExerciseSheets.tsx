@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { api, unwrap, upload } from "@/api/client";
-import type { Exercise } from "@/api/types";
+import type { Exercise, Section } from "@/api/types";
 import { ExerciseMedia } from "@/components/ExerciseMedia";
 import { Button, Field, Input, Sheet, Stepper, Switch, Tabs } from "@/components/ui";
 import { useToast } from "@/components/ui/toast";
 import { tr, trList } from "@/lib/exercise-i18n";
 import { fmtDuration, fmtReps } from "@/lib/format";
+import { SECTIONS, sectionOf } from "@/lib/sections";
 
 /** Lo que el coach configura por ejercicio. */
 export interface ItemDraft {
@@ -19,6 +20,8 @@ export interface ItemDraft {
   rest_s: number;
   superset_group: string;
   notes: string;
+  /** Solo cuenta si la sesión está dividida en secciones. */
+  section?: Section | "";
 }
 
 
@@ -55,12 +58,15 @@ export function ItemSheet({
   onSave,
   saving,
   saveLabel = "Agregar a la rutina",
+  sections = false,
 }: {
   draft: ItemDraft | null;
   onClose: () => void;
   onSave: (d: ItemDraft) => void;
   saving?: boolean;
   saveLabel?: string;
+  /** La sesión está dividida: se elige en qué sección va. */
+  sections?: boolean;
 }) {
   const [d, setD] = useState<ItemDraft | null>(draft);
   useEffect(() => setD(draft), [draft]);
@@ -79,6 +85,33 @@ export function ItemSheet({
             <p className="text-sm text-ink-2">{trList(d.exercise.target_muscles) || tr(d.exercise.muscle_group)}</p>
           </div>
         </div>
+
+        {sections && (
+          <div>
+            <p className="t-label mb-1.5">Sección</p>
+            <div className="grid grid-cols-2 gap-1.5" role="radiogroup" aria-label="Sección">
+              {SECTIONS.map(({ value, label, icon: Icon }) => {
+                const on = sectionOf(d.section) === value;
+                return (
+                  <button
+                    key={value}
+                    type="button"
+                    role="radio"
+                    aria-checked={on}
+                    onClick={() => set({ section: value })}
+                    className={
+                      "flex h-11 items-center gap-2 rounded-btn border px-3 text-sm font-semibold transition " +
+                      (on ? "border-fire-fill bg-fire-fill text-on-fire" : "border-line text-ink-2 hover:text-ink")
+                    }
+                  >
+                    <Icon className="size-4 shrink-0" />
+                    {label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
 
         <div>
           <p className="t-label mb-1.5">Series</p>

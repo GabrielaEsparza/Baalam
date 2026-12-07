@@ -37,6 +37,9 @@ export interface TodayWorkout {
   exercises: number;
   est_minutes: number;
   status: string;
+  /** Con varias sesiones en el día: cuántas hay y cuántas terminó. */
+  sessions?: number;
+  sessions_done?: number;
 }
 export interface PodiumRow {
   member_id: number;
@@ -149,11 +152,19 @@ export interface RoutineItem {
   /** Misma letra en ejercicios seguidos = se alternan serie por serie. */
   superset_group: string;
   notes: string;
+  /** Sección (solo cuenta si la sesión está dividida). */
+  section: Section | "";
 }
+export type Section = "warmup" | "strength" | "cardio" | "stretch";
+/** Una sesión del día (hasta 3 por día). */
 export interface RoutineDay {
+  id: number | null;
   weekday: number;
+  slot: number;
   label: string;
   focus: string;
+  /** Dividida en calentamiento, pesas, cardio y estiramiento. */
+  sectioned: boolean;
   items: RoutineItem[];
 }
 export interface RoutineMember {
@@ -169,7 +180,9 @@ export interface MemberRoutine {
   member: { id: number; full_name: string; avatar_url: string | null };
   booked_weekdays: number[];
   routine_id: number | null;
-  days: Record<string, RoutineDay>;
+  /** Sesiones de cada día de la semana, en orden. */
+  days: Record<string, RoutineDay[]>;
+  max_sessions: number;
 }
 export interface LoggedSet {
   set_number: number;
@@ -187,12 +200,23 @@ export interface SwapOption {
   label: string;
   focus: string;
   exercises: number;
+  sessions: number;
+}
+export interface TodaySession {
+  id: number;
+  slot: number;
+  label: string;
+  focus: string;
+  sectioned: boolean;
+  items: TodayItem[];
+  session: { id: number; started_at: string; finished_at: string | null } | null;
 }
 export interface TodayWorkoutFull {
   weekday: number;
   routine_weekdays: number[];
   options: SwapOption[];
   swapped_from: number | null;
+  sessions: TodaySession[];
   day: { id: number; label: string; focus: string; items: TodayItem[] } | null;
   session: { id: number; started_at: string; finished_at: string | null } | null;
 }
