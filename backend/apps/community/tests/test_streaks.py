@@ -35,6 +35,17 @@ class IndividualStreakTests(TestCase):
         self.assertNotIn("kcal", ind)
         self.assertEqual((ind["overall"]["days"], ind["training"]["days"]), (0, 0))
 
+    def test_routine_today_says_training_day_without_changing_streak(self):
+        from apps.training import services as ts
+        from apps.training.models import Exercise
+
+        self.assertFalse(streaks.individual(self.m)["overall"]["today_is_training"])
+        ex = Exercise.objects.create(name_es="Sentadilla")
+        ts.save_day(self.m, today().weekday(), label="", focus="", items=[{"exercise_id": ex.id, "sets": 3, "reps": 10}])
+        ind = streaks.individual(self.m)
+        self.assertTrue(ind["overall"]["today_is_training"])
+        self.assertEqual((ind["overall"]["days"], ind["overall"]["today_done"]), (0, False))
+
     def test_training_streak_counts_booked_days_and_skips_rest_days(self):
         sch = Schedule.objects.create(name="Piso", type="open_gym", weekdays=list(range(7)), start_time=time(23, 0))
         t = today()

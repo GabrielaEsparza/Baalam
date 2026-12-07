@@ -128,6 +128,15 @@ def _wildcard_payload(member, training, done) -> dict:
     }
 
 
+def _routine_today(member) -> bool:
+    """Su plan incluye rutina y hoy tiene ejercicios (o repone otro día)."""
+    from apps.memberships.services import current_membership
+    from apps.training.services import _today_days
+
+    m = current_membership(member)
+    return bool(m and m.plan.includes_routine and _today_days(member))
+
+
 def individual(member) -> dict:
     """Solo entrenamientos: registrar comidas no suma ni rompe ninguna racha."""
     t = today()
@@ -135,7 +144,9 @@ def individual(member) -> dict:
     training, done, pending = _training(member, start, t)
     days, first = _streak(sorted(training | done, reverse=True), done, t, pending)
     check_milestone(member, (t - first).days + 1 if first else 0)
-    today_state = {"days": days, "today_done": t in done, "today_is_training": t in training}
+    # Solo para el aviso: si hoy tiene rutina también "le toca entrenar" aunque no haya reservado.
+    # No cambia cuándo se rompe la racha (eso sigue siendo por reserva).
+    today_state = {"days": days, "today_done": t in done, "today_is_training": t in training or _routine_today(member)}
     return {
         "overall": today_state,  # la racha grande (Inicio y Perfil) = entrenamientos
         "training": today_state,
