@@ -28,6 +28,16 @@ export default defineConfig({
         display: "standalone",
         background_color: "#120A1C",
         theme_color: "#120A1C",
+        // La app de Android (Play Store) es la versión instalable: Chrome la ofrece en lugar de
+        // "Instalar" la web, y no ofrece nada si el celular ya la tiene.
+        prefer_related_applications: true,
+        related_applications: [
+          {
+            platform: "play",
+            id: "com.lumirasolutions.baalamgym",
+            url: "https://play.google.com/store/apps/details?id=com.lumirasolutions.baalamgym",
+          },
+        ],
         icons: [
           { src: "/icon-192.png", sizes: "192x192", type: "image/png" },
           { src: "/icon-512.png", sizes: "512x512", type: "image/png" },

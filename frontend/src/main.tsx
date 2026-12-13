@@ -6,9 +6,20 @@ import { ApiError } from "@/api/client";
 import { router } from "@/app/router";
 import { ToastProvider } from "@/components/ui/toast";
 import "@/styles/tokens.css";
-import { captureLaunchParams } from "@/lib/twa";
+import { captureLaunchParams, isAndroidApp } from "@/lib/twa";
+import { isStandalone } from "@/lib/push";
 
 captureLaunchParams(); // parámetros que manda la app de Android (antes de que el router lea la URL)
+
+// Chrome muestra su aviso de "Instalar app" aunque ya estés dentro de la app (o la tengas
+// instalada). Dentro de la app de Android o con la web ya instalada, lo silenciamos.
+window.addEventListener("beforeinstallprompt", (event) => {
+  if (isAndroidApp() || isStandalone()) event.preventDefault();
+});
+
+// Sin zoom con dos dedos: Android lo bloquea con la etiqueta viewport (index.html);
+// iPhone la ignora, así que ahí cancelamos el gesto.
+document.addEventListener("gesturestart", (event) => event.preventDefault(), { passive: false });
 
 // Tras publicar una versión nueva, una pestaña abierta (o el service worker) puede pedir
 // chunks que ya no existen. Recargamos una sola vez para tomar el index.html nuevo.
