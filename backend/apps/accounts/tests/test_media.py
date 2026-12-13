@@ -61,6 +61,27 @@ class MediaInDatabaseTests(TestCase):
         with self.assertRaises(Http404):
             self.get(url)
 
+    def test_delete_then_upload_gets_new_url(self):
+        """Borrar y volver a subir no reusa la URL: si no, la caché mostraría la foto anterior."""
+        url = self.client.post("/api/me/avatar", {"file": jpeg()}).json()["avatar_url"]
+        self.assertIsNone(self.client.delete("/api/me/avatar").json()["avatar_url"])
+        url2 = self.client.post("/api/me/avatar", {"file": jpeg()}).json()["avatar_url"]
+        self.assertNotEqual(url, url2)
+
+    def test_upload_heic_png_webp_and_clear_error(self):
+        from pillow_heif import register_heif_opener
+
+        register_heif_opener()
+        for fmt, name in (("HEIF", "foto.heic"), ("PNG", "foto.png"), ("WEBP", "foto.webp")):
+            buf = BytesIO()
+            Image.new("RGBA" if fmt == "PNG" else "RGB", (900, 700), "orange").save(buf, fmt)
+            r = self.client.post("/api/me/avatar", {"file": SimpleUploadedFile(name, buf.getvalue())})
+            self.assertEqual(r.status_code, 200, (fmt, r.content))
+
+        r = self.client.post("/api/me/avatar", {"file": SimpleUploadedFile("nota.txt", b"no soy foto")})
+        self.assertEqual(r.status_code, 400)
+        self.assertIn("JPG, PNG, WebP o HEIC", r.json()["detail"])
+
     def test_big_file_streams_by_chunks(self):
         data = bytes(range(256)) * (media.CHUNK // 256 + 10)
         name = default_storage.save("exercises/ex1.mp4", ContentFile(data))

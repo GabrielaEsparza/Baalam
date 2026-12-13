@@ -6,6 +6,7 @@ y, si el coach quiere, se divide en secciones (calentamiento, pesas, cardio, est
 Lo que el miembro registra va a WorkoutSession/SetLog, así editar la rutina no
 altera el historial.
 """
+import secrets
 from datetime import date, timedelta
 from decimal import Decimal
 
@@ -798,7 +799,8 @@ def set_media(ex: Exercise, uploaded) -> Exercise:
         if not ext:
             raise ServiceError("Usa una foto JPG, PNG, WEBP o un GIF.")
     old = ex.media_file.name if ex.media_file else None
-    ex.media_file.save(f"ex{ex.id}{ext}", uploaded, save=True)
+    # Nombre nuevo en cada subida, para que la caché del celular no muestre el archivo anterior.
+    ex.media_file.save(f"ex{ex.id}-{secrets.token_hex(4)}{ext}", uploaded, save=True)
     if old and old != ex.media_file.name:
         ex.media_file.storage.delete(old)
     return ex

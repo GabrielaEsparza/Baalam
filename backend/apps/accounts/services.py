@@ -87,26 +87,35 @@ def set_role(member, role: str) -> Profile:
     return profile
 
 
+AVATAR_FORMATS = "JPG, PNG, WebP o HEIC"
+
+
 def save_avatar(user, uploaded) -> Profile:
-    """Recorta al centro en cuadrado, 512 px, JPEG. Rechaza lo que no sea imagen."""
+    """Recorta al centro en cuadrado, 512 px, JPEG. Acepta JPG, PNG, WebP, GIF y HEIC/HEIF
+    (el formato de las fotos de iPhone y de muchos Android). Rechaza lo que no sea imagen."""
+    import secrets
     from io import BytesIO
 
     from django.core.files.base import ContentFile
-    from PIL import Image, ImageOps, UnidentifiedImageError
+    from PIL import Image, ImageOps
+    from pillow_heif import register_heif_opener
 
+    register_heif_opener()
     if uploaded.size > 12 * 1024 * 1024:
         raise ServiceError("La foto pesa demasiado (máximo 12 MB).")
     try:
         img = Image.open(uploaded)
         img = ImageOps.exif_transpose(img).convert("RGB")
-    except (UnidentifiedImageError, OSError):
-        raise ServiceError("Ese archivo no es una imagen válida.")
+    except (OSError, ValueError, Image.DecompressionBombError):  # UnidentifiedImageError es OSError
+        raise ServiceError(f"No pudimos leer esa imagen. Usa una foto en {AVATAR_FORMATS}.")
     img = ImageOps.fit(img, (512, 512), Image.LANCZOS)
     buf = BytesIO()
     img.save(buf, "JPEG", quality=85, optimize=True)
     profile = get_profile(user)
     old = profile.avatar.name if profile.avatar else None
-    profile.avatar.save(f"u{user.id}.jpg", ContentFile(buf.getvalue()), save=True)
+    # Nombre nuevo en cada subida: la foto se guarda en caché 30 días, y si se reusara el nombre
+    # (p. ej. borrar y volver a subir) el celular seguiría mostrando la foto anterior.
+    profile.avatar.save(f"u{user.id}-{secrets.token_hex(4)}.jpg", ContentFile(buf.getvalue()), save=True)
     if old and old != profile.avatar.name:
         profile.avatar.storage.delete(old)
     return profile

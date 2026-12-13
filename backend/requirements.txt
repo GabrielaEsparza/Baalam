@@ -11,6 +11,7 @@ boto3>=1.35
 django-anymail[resend]>=12
 requests>=2.32
 Pillow>=11
+pillow-heif>=1.0
 Brotli>=1.1
 pywebpush>=2.0
 google-auth>=2.30

@@ -101,7 +101,7 @@ export default function ProfilePage() {
         <input
           ref={fileRef}
           type="file"
-          accept="image/*"
+          accept="image/*,.heic,.heif"
           className="hidden"
           onChange={(e) => onPhoto(e.target.files?.[0])}
         />
