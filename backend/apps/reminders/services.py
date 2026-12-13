@@ -106,6 +106,10 @@ def register_fcm(user, token: str) -> int:
     return FcmDevice.objects.filter(user=user).count()
 
 
+def fcm_registered(user, token: str) -> bool:
+    return FcmDevice.objects.filter(user=user, token=(token or "").strip()).exists()
+
+
 def unregister_fcm(user, token: str):
     FcmDevice.objects.filter(user=user, token=(token or "").strip()).delete()
 

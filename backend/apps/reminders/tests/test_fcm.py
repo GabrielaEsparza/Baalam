@@ -28,6 +28,16 @@ class FcmTests(TestCase):
         self.client.delete("/api/push/fcm", {"token": TOKEN}, content_type="application/json")
         self.assertFalse(FcmDevice.objects.exists())
 
+    def test_status_says_if_this_phone_is_registered(self):
+        status = lambda: self.client.post(  # noqa: E731
+            "/api/push/fcm/status", {"token": TOKEN}, content_type="application/json"
+        ).json()["registered"]
+        self.assertFalse(status())
+        rs.register_fcm(self.m, TOKEN)
+        self.assertTrue(status())
+        rs.register_fcm(make_member("otra@t.mx"), TOKEN)  # ahora es de otra cuenta
+        self.assertFalse(status())
+
     def test_token_moves_to_new_account(self):
         rs.register_fcm(self.m, TOKEN)
         other = make_member("otra@t.mx")

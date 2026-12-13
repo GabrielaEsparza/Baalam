@@ -957,6 +957,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/push/fcm/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Fcm Status
+         * @description ¿Este celular (app de Android) recibe avisos de esta cuenta? Lo que cuenta es el servidor,
+         *     no lo que recuerde el celular (Chrome puede borrar sus datos guardados).
+         */
+        post: operations["apps_reminders_api_fcm_status"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/push/test": {
         parameters: {
             query?: never;
@@ -2505,6 +2526,11 @@ export interface components {
         FcmIn: {
             /** Token */
             token: string;
+        };
+        /** FcmStatusOut */
+        FcmStatusOut: {
+            /** Registered */
+            registered: boolean;
         };
         /** PrefsIn */
         PrefsIn: {
@@ -4487,6 +4513,30 @@ export interface operations {
                     "application/json": {
                         [key: string]: unknown;
                     };
+                };
+            };
+        };
+    };
+    apps_reminders_api_fcm_status: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FcmIn"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FcmStatusOut"];
                 };
             };
         };

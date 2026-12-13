@@ -45,16 +45,31 @@ export const fcmToken = () => get(K_TOKEN);
 export const fcmOn = () => get(K_ON) === "1";
 export const fcmError = () => get(K_ERR);
 
+/** La persona activó los avisos en este celular. Además de la marca, cuenta haber registrado un
+ *  identificador antes: así un identificador nuevo de Firebase se registra aunque la marca se pierda. */
+const fcmWanted = () => fcmOn() || !!get(K_SENT);
+
 /** Registra el celular en el servidor para esta cuenta (si cambió el token o la cuenta). */
 export async function syncFcm(userId: number, force = false) {
   const token = fcmToken();
-  if (!token || (!force && !fcmOn())) return false;
+  if (!token || (!force && !fcmWanted())) return false;
   const key = `${userId}:${token}`;
   if (!force && get(K_SENT) === key) return true;
   await unwrap(api.POST("/api/push/fcm", { body: { token } }));
   put(K_SENT, key);
   put(K_ON, "1");
   return true;
+}
+
+/** ¿Este celular recibe avisos de esta cuenta? Lo decide el servidor: Chrome puede borrar lo que
+ *  la web guardó en el celular (y con ello la marca de "activado") aunque los avisos sigan llegando. */
+export async function fcmActive(userId: number) {
+  await syncFcm(userId).catch(() => {});
+  const token = fcmToken();
+  if (!token) return false;
+  const { registered } = await unwrap(api.POST("/api/push/fcm/status", { body: { token } }));
+  if (registered) put(K_ON, "1");
+  return registered;
 }
 
 export async function disableFcm() {

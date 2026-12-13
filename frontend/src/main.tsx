@@ -17,6 +17,10 @@ window.addEventListener("beforeinstallprompt", (event) => {
   if (isAndroidApp() || isStandalone()) event.preventDefault();
 });
 
+// En la app de Android, pide que Chrome no borre lo guardado por la web (sesión, avisos activados)
+// cuando el celular necesita espacio.
+if (isAndroidApp()) navigator.storage?.persist?.().catch(() => {});
+
 // Sin zoom con dos dedos: Android lo bloquea con la etiqueta viewport (index.html);
 // iPhone la ignora, así que ahí cancelamos el gesto.
 document.addEventListener("gesturestart", (event) => event.preventDefault(), { passive: false });

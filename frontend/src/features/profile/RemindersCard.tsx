@@ -5,7 +5,7 @@ import { api, unwrap } from "@/api/client";
 import { Button, Card, Stepper, Switch, cx } from "@/components/ui";
 import { useToast } from "@/components/ui/toast";
 import { currentSubscription, disablePush, enablePush, isIOS, isStandalone, pushSupported } from "@/lib/push";
-import { disableFcm, fcmError, fcmOn, fcmToken, isAndroidApp, syncFcm } from "@/lib/twa";
+import { disableFcm, fcmActive, fcmError, fcmOn, fcmToken, isAndroidApp, syncFcm } from "@/lib/twa";
 import { useMe } from "@/app/session";
 
 type Prefs = {
@@ -48,6 +48,7 @@ export function RemindersCard() {
   const [on, setOn] = useState<boolean | null>(null);
   const [busy, setBusy] = useState(false);
   const { data: me } = useMe();
+  const userId = me?.id;
   // En la app de Android (Play Store) los avisos van por Firebase, como app nativa.
   const nativeApp = isAndroidApp() && !!fcmToken();
   const supported = nativeApp || pushSupported();
@@ -56,13 +57,18 @@ export function RemindersCard() {
 
   useEffect(() => {
     if (nativeApp) {
-      setOn(fcmOn() && Notification.permission === "granted");
+      // Los avisos los muestra la app de Android (no Chrome): basta con que este celular esté
+      // registrado y que Android no los tenga bloqueados.
+      if (!userId) return;
+      fcmActive(userId)
+        .then((r) => setOn(r && Notification.permission !== "denied"))
+        .catch(() => setOn(fcmOn() && Notification.permission !== "denied"));
       return;
     }
     currentSubscription()
       .then((s) => setOn(!!s && Notification.permission === "granted"))
       .catch(() => setOn(false));
-  }, [nativeApp]);
+  }, [nativeApp, userId]);
 
   // Al abrir, el borrador parte de lo guardado; al cerrar sin guardar, se descarta.
   // (Si los datos se recargan con el desplegable abierto, no se pisan los cambios.)

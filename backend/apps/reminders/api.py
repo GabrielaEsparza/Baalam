@@ -59,6 +59,17 @@ def fcm_register(request, data: FcmIn):
     return {"devices": services.register_fcm(request.user, data.token)}
 
 
+class FcmStatusOut(Schema):
+    registered: bool
+
+
+@router.post("/push/fcm/status", response=FcmStatusOut)
+def fcm_status(request, data: FcmIn):
+    """¿Este celular (app de Android) recibe avisos de esta cuenta? Lo que cuenta es el servidor,
+    no lo que recuerde el celular (Chrome puede borrar sus datos guardados)."""
+    return {"registered": services.fcm_registered(request.user, data.token)}
+
+
 @router.delete("/push/fcm", response=dict)
 def fcm_unregister(request, data: FcmIn):
     services.unregister_fcm(request.user, data.token)
